@@ -1,7 +1,9 @@
 # Explains each change to the network as it happens: what it did, what to expect, and what came of it.
 
 function Get-Setup { @{ Hidden = @($app.Hidden); Activation = $app.Net.Activation; Rate = [math]::Round([double]$app.Net.LearningRate, 5); Net = $app.Net; Loss = $(if ($app.Data) { $app.Net.Loss($app.Data) } else { 0 }); Trained = $app.Net.Epoch } }
-function Test-SameSetup($A, $B) { ($A.Hidden -join ',') -eq ($B.Hidden -join ',') -and $A.Activation -eq $B.Activation -and [math]::Abs($A.Rate - $B.Rate) -lt 1e-7 }
+# Weights changed by hand count as a difference, even when all settings are the same.
+function Test-SameSetup($A, $B) { -not $A.Edited -and (Test-SameSettings $A $B) }
+function Test-SameSettings($A, $B) { ($A.Hidden -join ',') -eq ($B.Hidden -join ',') -and $A.Activation -eq $B.Activation -and [math]::Abs($A.Rate - $B.Rate) -lt 1e-7 }
 
 function Get-WeightCount([int[]]$Hidden) {
     $sizes = @($app.Net.GetSizes()[0]) + @($Hidden) + @($app.Net.GetSizes()[-1])
@@ -24,6 +26,7 @@ function Show-Change([string]$Kind, $Before, [string]$Title, [string]$Text, [str
     if ($app.Course) {
         # A step that asks for this very change has its own words for it.
         $step = Get-CourseStep
+        if ($Kind -eq 'Edit' -and $step.Spot -eq 'Weights') { return }
         $own = @{ AddLayer = 'Layers'; Rate = 'Rate'; Activation = 'Activation' }[[string]$step.Spot]
         if ($own -eq $Kind -and -not $app.Course.Done) { return }
     }
@@ -63,7 +66,8 @@ function Update-Change {
     $guide.Show('You changed something', $c.Title, $c.Text, $c.Why, $task, $done, $edge)
     $buttons = @()
     if (-not $app.Running) { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
-    $buttons += @{ Text = 'Compare before and after'; Click = { Show-Compare Change } }
+    # The comparison starts from new random weights, so it has nothing to say about weights set by hand.
+    if (-not (Test-SameSettings $c.Before (Get-Setup))) { $buttons += @{ Text = 'Compare before and after'; Click = { Show-Compare Change } } }
     $buttons += @{ Text = 'Undo'; Click = { Undo-Change } }
     $buttons += @{ Text = $(if ($app.Course) { 'Back to the course' } else { 'Back to the coach' }); Click = { $app.Change = $null; Show-Guide } }
     Set-GuideButtons $buttons
@@ -92,9 +96,46 @@ function Use-Setup($Setup) {
 
 function Undo-Change {
     $before = $app.Change.Before
+    $l = $network.SelectedLayer; $n = $network.SelectedIndex
     Use-Setup $before
+    if ($l -ge 1 -and $l -le $app.Net.LayerCount -and $n -lt $app.Net.GetSizes()[$l]) { Select-Neuron $l $n }
     Show-Guide
+    if ($before.Edited) { Set-Note 'Undone' 'Every weight is back to what it was before you changed it by hand.'; return }
     Set-Note 'Undone' "Back to $(Format-Layers $before.Hidden), $($before.Activation), learning rate $($before.Rate)."
+}
+
+# ---- weights changed by hand -----------------------------------------------
+
+function Copy-Network($Net) {
+    $copy = [PSNeuron.FastNetwork]::new($Net.GetSizes(), $Net.Activation, $Net.OutputActivation, $Net.LearningRate, $Net.Seed)
+    $copy.RestoreWeights($Net.CloneWeights())
+    foreach ($loss in $Net.LossHistory) { $copy.RecordEpoch($loss) }
+    $copy
+}
+
+function Get-EditStart {
+    # Taken before the weights change, so that Undo has something to go back to.
+    $before = Get-Setup
+    $app.Moved = -not $app.Running
+    $c = $app.Change
+    if (-not ($c -and $c.Before.Edited -and $c.Epoch -eq $app.Net.Epoch)) { $before.Net = Copy-Network $app.Net }
+    $before
+}
+
+function Show-EditChange([string]$What, $Before) {
+    if (-not $app.Data) { return }
+    $start = Get-ChangeStart Edit $Before
+    if ([object]::ReferenceEquals($start.Net, $app.Net)) { $start.Net = $Before.Net }
+    $start.Edited = $true
+    $l = $network.SelectedLayer; $n = $network.SelectedIndex
+    $name = Get-NeuronName $l $n
+    $was = Format-Loss $start.Loss; $now = Format-Loss $app.Net.Loss($app.Data)
+    $loss = if ($was -eq $now) { "The loss is still $now." } else { "The loss went from $was to $now at once, without any training." }
+    switch ($What) {
+        'Randomize' { Show-Change Edit $Before "You gave $name new random weights" "Whatever this neuron had learned is gone, and the rest of the network still counts on it. $loss" 'Training can find it a new job. It may well end up doing something else than before.' }
+        'ClearBias' { Show-Change Edit $Before "You set the bias of $name to 0" "The bias is a push the neuron always gets. Now only its inputs decide. $loss" 'Training is free to move the bias away from 0 again, if that lowers the loss.' }
+        default { Show-Change Edit $Before "You changed a weight of $name" $loss 'Training does the same, but to every weight at once, and each time in the direction that makes the loss smaller.' }
+    }
 }
 
 # ---- what each change means ------------------------------------------------

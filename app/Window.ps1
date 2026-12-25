@@ -8,12 +8,14 @@ if (-not ('PSNeuron.Ui.Theme' -as [type])) {
     $references = @(
         'System.Windows.Forms', 'System.Windows.Forms.Primitives', 'System.Drawing', 'System.Drawing.Common', 'System.Drawing.Primitives',
         'System.ComponentModel.Primitives', 'System.ComponentModel.TypeConverter', 'System.Collections', 'System.Linq',
-        'System.Runtime', 'System.Runtime.InteropServices', 'Microsoft.Win32.Primitives'
+        'System.Runtime', 'System.Runtime.InteropServices', 'System.Text.RegularExpressions', 'Microsoft.Win32.Primitives'
     ) + @(Get-ChildItem -Path (Join-Path $PSHOME 'System.Private.Windows*.dll') | ForEach-Object FullName)
     Add-Type -Path (Get-ChildItem (Join-Path $PSScriptRoot 'Ui' '*.cs')).FullName -ReferencedAssemblies $references -CompilerOptions '-optimize+' -IgnoreWarnings -WarningAction SilentlyContinue
 }
 $screen = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
-[PSNeuron.Ui.Theme]::Start($screen.DpiX / 96)
+# On a small screen, or one set to a large scale, everything gets a little smaller so that it all fits.
+$area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+[PSNeuron.Ui.Theme]::Start([math]::Max(0.8, [math]::Min($screen.DpiX / 96, [math]::Min($area.Width / 1180, $area.Height / 800))))
 $screen.Dispose()
 $theme = [PSNeuron.Ui.Theme]
 function Px([double]$v) { $theme::Px($v) }
@@ -21,7 +23,7 @@ function Px([double]$v) { $theme::Px($v) }
 $app = @{
     LessonName = $null; Lesson = $null; Net = $null; Data = $null; Test = $null; Hidden = @(); Sample = 0; Values = $null
     Running = $false; Owed = 0.0; Frame = 0; Clock = [Diagnostics.Stopwatch]::StartNew(); LastTick = 0.0; Rate = 0.0
-    Classic = $null; Order = $null; Position = 0; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
+    Classic = $null; Order = $null; Position = 0; Touched = $false; Moved = $false; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
     BestUnseen = $null; Unseen = 0.0; Text = $null; TextLesson = $null; Writing = 0; Wrote = $false; Reports = $null; Report = $null; Other = -1; Places = $null; Own = $null; Shown = $null; Change = $null; Bookmark = $null; Reached = 0; Finished = $false; Course = $null; Seen = @{}; Compared = $false; Spot = $null; StepEpoch = 0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
     OldButtons = [Collections.Generic.List[object]]::new()
 }
@@ -38,7 +40,6 @@ $form = [Windows.Forms.Form]@{
     Text = 'PSNeuron'; BackColor = $theme::Back; ForeColor = $theme::Text; Font = $theme::Body
     AutoScaleMode = 'None'; StartPosition = 'CenterScreen'; KeyPreview = $true
 }
-$area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $form.ClientSize = [Drawing.Size]::new([math]::Min((Px 1280), $area.Width - (Px 20)), [math]::Min((Px 820), $area.Height - (Px 50)))
 $form.MinimumSize = [Drawing.Size]::new([math]::Min((Px 1160), $area.Width), [math]::Min((Px 760), $area.Height))
 $form.Icon = $theme::MakeIcon()
@@ -108,6 +109,7 @@ $cmbActivation = New-Choice @('Sigmoid', 'tanh', 'ReLU') {
     if ($app.Loading) { return }
     $before = Get-Setup
     $app.Net.Activation = $cmbActivation.SelectedItem
+    $app.Moved = $true
     $app.Classic = $null
     $app.Seen.Activation = $true
     Update-Everything
@@ -217,7 +219,7 @@ function Set-Layout {
     $lblStats.SetBounds($m, $y, $full, (Px 56)); $y += Px 60
     $note.SetBounds($m, $y, $full, (Px 122)); $y += Px 130
     $btnWalk.SetBounds($m, $y, $full - (Px 84), (Px 28)); $btnBack.SetBounds($m + $full - (Px 78), $y, (Px 36), (Px 28)); $btnNext.SetBounds($m + $full - (Px 36), $y, (Px 36), (Px 28)); $y += Px 36
-    $lblWeights.SetBounds($m, $y, $full, (Px 22)); $y += Px 24
+    $lblWeights.SetBounds($m, $y - (Px 2), $full, (Px 20)); $y += Px 24
     $weightList.SetBounds($m, $y, $full, [math]::Max((Px 60), $side.Height - $y - (Px 10)))
 }
 
@@ -239,8 +241,14 @@ function Update-Sample {
 
 function Update-Stats {
     $loss = if ($app.Data) { $app.Net.Loss($app.Data) } else { 0 }
+    # The graph has one point per epoch. When the loss moved without one, it shows where it is now.
+    $h = $app.Net.LossHistory
+    $lossView.Now = if ($app.Moved -and $app.Data -and $h.Count -and [math]::Abs($loss - $h[$h.Count - 1]) -gt [math]::Max(0.00005, 0.01 * $h[$h.Count - 1])) { $loss } else { [double]::NaN }
+    $lossView.Invalidate()
     $lines = @('Epoch {0:N0}' -f $app.Net.Epoch; $(if ($app.Data) { 'Loss  {0:F6}' -f $loss } else { 'No examples yet' }))
-    if ($app.Running) { $lines[0] += '   {0:N0}/s' -f $app.Rate }
+    $part = Get-EpochPart
+    if ($part) { $lines[0] += ' and {0}' -f (Format-Share $part) }
+    if ($app.Running -and $app.Rate -ge 0.5) { $lines[0] += '   {0:N0}/s' -f $app.Rate }
     if ($app.Lesson.Score -and $app.Data) { $lines += '{0} {1:P1}' -f $app.Lesson.Score, $app.Net.Accuracy($(if ($app.Test) { $app.Test } else { $app.Data })) }
     $text = $lines -join "`n"
     if ($lblStats.Text -ne $text) { $lblStats.Text = $text }
@@ -298,6 +306,8 @@ function Use-Network($Net) {
     $app.Net = $Net
     $app.Classic = $null
     $app.Order = $null
+    $app.Touched = $false
+    $app.Moved = $false
     $app.Predict = [Delegate]::CreateDelegate([Func[float[], float[]]], $Net, 'Predict')
     $network.InputNames = $app.Lesson.InputNames
     $network.OutputNames = $app.Lesson.OutputNames
@@ -379,8 +389,9 @@ function Open-Lesson([string]$Name) {
     $view.Map.Hint = if ($Name -eq 'Dots') { 'Left-click: red dot.  Right-click: blue dot.' } else { 'Red side: answers 1.  Blue side: answers 0.' }
     $view.Health.Hint = 'Press Train first. Then pick a fault to see it react.'
     $view.Words.Hint = 'Type your own start, or press Write on'
-    $view.Digits.Hint = 'The network sees the 8 x 8 picture on the left'
+    $view.Digits.Hint = 'Draw your own here. The network sees it as 8 x 8 squares.'
     $view.Digits.Clear()
+    if ($Name -eq 'Digits') { $view.Digits.ShowSample($app.Test.Inputs[0]) }
     foreach ($k in $view.Keys) { $view[$k].Visible = $k -eq $app.Lesson.View }
     Use-Network (New-Network)
     $lossView.ForgetEarlier()
@@ -394,6 +405,7 @@ function Start-Training {
     if (-not $app.Data) { Set-Note 'Nothing to learn from' 'Add some dots first.'; return }
     Stop-Walk
     $app.Running = $true
+    $app.Moved = $false
     $app.Owed = 1
     $app.LastTick = $app.Clock.Elapsed.TotalSeconds
     $app.RateFrom = @($app.LastTick, $app.Net.Epoch)
@@ -408,10 +420,14 @@ function Stop-Training {
     $btnTrain.Text = 'Train'
     $network.Flowing = $false
     Update-Everything
-    Set-Note "Stopped at epoch $('{0:N0}' -f $app.Net.Epoch)" (Get-TrainingNote)
+    $part = Get-EpochPart
+    Set-Note $(if ($part) { "Stopped $(Format-Share $part) into epoch $('{0:N0}' -f ($app.Net.Epoch + 1))" } else { "Stopped at epoch $('{0:N0}' -f $app.Net.Epoch)" }) (Get-TrainingNote)
     Update-Coach -Now
     Update-Change
 }
+
+# How far the readable engine is into the next epoch. The fast one is too quick for that to matter.
+function Get-EpochPart { if ($app.Order -and $app.Position -lt $app.Order.Count) { $app.Position / $app.Order.Count } else { 0 } }
 
 function Invoke-Training([int]$MostEpochs, [double]$Milliseconds) {
     if ($cmbEngine.SelectedIndex -eq 0) { return $app.Net.TrainFor($app.Data, $MostEpochs, $Milliseconds) }
@@ -424,6 +440,7 @@ function Invoke-Training([int]$MostEpochs, [double]$Milliseconds) {
         while ($app.Position -lt $app.Order.Count) {
             $r = $app.Order[$app.Position++]
             $app.Classic.TrainSample($app.Data.Inputs[$r], $app.Data.Targets[$r])
+            $app.Touched = $true
             if ($app.Clock.Elapsed.TotalMilliseconds -ge $until) { break }
         }
         $finished = $app.Position -ge $app.Order.Count
@@ -443,6 +460,7 @@ function Invoke-Step {
     if ($app.Running) { return }
     if (-not $app.Data) { Set-Note 'Nothing to learn from' 'Add some dots first.'; return }
     Stop-Walk
+    $app.Moved = $false
     $before = $app.Net.Loss($app.Data)
     $form.Cursor = 'WaitCursor'
     $null = Invoke-Training 1 ([double]::MaxValue)
@@ -470,7 +488,8 @@ function Invoke-Frame {
     $app.LastTick = $now
     $most = [int][math]::Floor($app.Owed)
     if ($most -ge 1) {
-        $done = Invoke-Training $most 22
+        # The readable engine is slow enough to need most of the time between two pictures.
+        $done = Invoke-Training $most $(if ($cmbEngine.SelectedIndex -eq 1) { 90 } else { 22 })
         # Work it could not finish in time is forgotten, so slowing down takes effect at once.
         $app.Owed = if ($done -lt $most) { 1.0 } else { $app.Owed - $done }
     }
@@ -543,7 +562,7 @@ function Move-Sample([int]$By) {
     if (-not $app.Data) { return }
     $count = if ($app.Test) { $app.Test.Count } else { $app.Data.Count }
     $app.Sample = ($app.Sample + $By + $count) % $count
-    if ($app.LessonName -eq 'Digits') { Show-TestDigit } elseif ($app.LessonName -eq 'Fault') { Show-TestReport } else { Update-Sample }
+    if ($app.LessonName -eq 'Digits') { Show-TestDigit; if (-not $app.Course) { Update-Curve } } elseif ($app.LessonName -eq 'Fault') { Show-TestReport } else { Update-Sample }
     Set-Note 'Showing' "The network now shows $(Get-SampleLabel)."
 }
 
@@ -551,10 +570,12 @@ function Move-Sample([int]$By) {
 
 function Edit-Neuron([string]$What) {
     $l = $network.SelectedLayer; $n = $network.SelectedIndex
+    $before = Get-EditStart
     if ($What -eq 'Randomize') { $app.Net.RandomizeNeuron($l - 1, $n) } else { $app.Net.SetWeight($l - 1, $n, $app.Values[$l - 1].Count, 0) }
     $app.Classic = $null
     Update-Everything
     Set-Note 'Changed' (Get-NeuronNote $l $n)
+    Show-EditChange $What $before
 }
 
 function Update-CourseMenu {
@@ -567,6 +588,7 @@ function Update-CourseMenu {
         $item = $courseMenu.Items.Add("$($i + 1). $($chapters[$i].Title)", $null, { Start-Course $this.Tag })
         $item.Tag = $i
         $item.Checked = $i -lt $app.Reached
+        if ($item.Checked) { $item.Text += "   $([char]0x2713)" }
     }
     $null = $courseMenu.Items.Add('-')
     $null = $courseMenu.Items.Add('Second course: how a car learns to see', $null, { Show-CarCourse })
@@ -575,8 +597,8 @@ function Update-CourseMenu {
 function Show-CourseMenu { Update-CourseMenu; $courseMenu.Show($btnCourse, 0, $btnCourse.Height) }
 
 function Show-Help {
-    $window = [Windows.Forms.Form]@{ Text = 'PSNeuron help'; BackColor = $theme::Surface; ClientSize = [Drawing.Size]::new((Px 600), (Px 560)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
-    $text = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; BorderStyle = 'None'; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; Text = ($helpText -replace "`r?`n", "`r`n"); Bounds = [Drawing.Rectangle]::new((Px 20), (Px 16), (Px 564), (Px 528)); TabStop = $false }
+    $window = [Windows.Forms.Form]@{ Text = 'PSNeuron help'; BackColor = $theme::Surface; ClientSize = [Drawing.Size]::new((Px 600), (Px 560)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true; Icon = $form.Icon; MinimumSize = [Drawing.Size]::new((Px 380), (Px 300)) }
+    $text = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; BorderStyle = 'None'; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; Text = ($helpText -replace "`r?`n", "`r`n"); Bounds = [Drawing.Rectangle]::new((Px 20), (Px 16), (Px 572), (Px 536)); Anchor = 'Top, Bottom, Left, Right'; TabStop = $false }
     $theme::DarkScrollBars($text)
     $window.Controls.Add($text)
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
@@ -599,6 +621,7 @@ $weightList.add_WeightSelected({ param($i) if ($i -ge 0) { if ($app.Shown) { $i 
 $weightList.add_WeightChanged({
         param($i, $value)
         if ($app.Shown) { $i = $app.Shown[$i] }
+        $before = Get-EditStart
         $app.Net.SetWeight($network.SelectedLayer - 1, $network.SelectedIndex, $i, $value)
         $app.Classic = $null
         Update-Sample
@@ -606,12 +629,15 @@ $weightList.add_WeightChanged({
         Update-Stats
         if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
         Set-Note 'This weight' (Get-WeightNote $network.SelectedLayer $network.SelectedIndex $i)
+        Show-EditChange Weight $before
     })
 $view.Map.add_DotAdded({
         param($x, $y, $class)
         $app.Dots.Add([float[]]($x, $y, $class))
         $app.Data = New-PSNeuronDataset -Rows $app.Dots.ToArray() -InputCount 2
         $app.Order = $null
+        $app.Change = $null
+        $app.Moved = $true
         Update-LessonView
         Update-Stats
         Update-Coach -Now
@@ -628,7 +654,11 @@ foreach ($v in $view.Words, $view.Fault) {
             if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
         })
 }
-$view.Digits.add_Drawn({ Update-Sample; $view.Digits.ShowAnswer($app.Values[-1]) })
+$view.Digits.add_Drawn({
+        Update-Sample
+        $view.Digits.ShowAnswer($app.Values[-1])
+        if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
+    })
 
 $timer = [Windows.Forms.Timer]@{ Interval = 33 }
 $timer.add_Tick({ Invoke-Frame })

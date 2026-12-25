@@ -17,6 +17,8 @@ namespace PSNeuron.Ui
         double[] history = new double[0], earlier = new double[0];
         int marked = -1;
         public string Label { get; set; }
+        /// <summary>The loss at this moment, when something other than training has changed it. NaN otherwise.</summary>
+        public double Now { get; set; } = double.NaN;
 
         public LossView() { Label = "Loss"; }
 
@@ -57,6 +59,8 @@ namespace PSNeuron.Ui
             }
             var r = Plot;
             double top = Math.Max(1e-9, Math.Max(history.Max(), earlier.Length > 0 ? earlier.Max() : 0));
+            bool moved = !double.IsNaN(Now) && !double.IsInfinity(Now);
+            if (moved) top = Math.Max(top, Now);
             if (earlier.Length > 1)
             {
                 // Both lines share one scale, so the same epoch sits at the same place. A longer earlier run is cut off.
@@ -87,7 +91,15 @@ namespace PSNeuron.Ui
                 }
                 using (var p = new Pen(Theme.RedText, Px(2)) { LineJoin = LineJoin.Round }) g.DrawLines(p, line);
             }
-            Theme.Glow(g, line[points - 1].X, line[points - 1].Y, Px(10), Theme.RedText, 200);
+            var end = line[points - 1];
+            if (moved)
+            {
+                // A change by hand moves the loss at once, without an epoch.
+                var now = new PointF(end.X, r.Bottom - (float)(Now / top) * r.Height);
+                using (var p = new Pen(Theme.Amber, Px(1.5)) { DashStyle = DashStyle.Dot }) g.DrawLine(p, end, now);
+                using (var b = new SolidBrush(Theme.Amber)) g.FillEllipse(b, now.X - Px(4), now.Y - Px(4), Px(8), Px(8));
+            }
+            else Theme.Glow(g, end.X, end.Y, Px(10), Theme.RedText, 200);
             using (var p = new Pen(Theme.Line)) g.DrawLine(p, r.X, r.Bottom, r.Right, r.Bottom);
             int at = marked >= 0 ? marked : n - 1;
             if (marked >= 0)
@@ -97,7 +109,8 @@ namespace PSNeuron.Ui
             }
             string where = (at + 1).ToString("N0") + "   " + history[at].ToString("0.0000");
             if (g.MeasureString("epoch " + where, Theme.Mono).Width < Width - Px(90)) where = "epoch " + where;
-            Theme.Write(g, where, Theme.Mono, marked >= 0 ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
+            if (moved && marked < 0) where = "now   " + Now.ToString("0.0000");
+            Theme.Write(g, where, Theme.Mono, marked >= 0 || moved ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
         }
     }
 
@@ -188,6 +201,7 @@ namespace PSNeuron.Ui
         List<float> current;
         float[] sample, answer = new float[10];
         public string Hint { get; set; }
+        public bool Trained { get; set; }
         public event EventHandler Drawn;
 
         public DigitView() { AccessibleName = "Drawing pad"; }
@@ -204,6 +218,8 @@ namespace PSNeuron.Ui
         /// <summary>The drawing, each stroke as x0, y0, x1, y1, ...</summary>
         public float[][] GetStrokes() { return strokes.Select(s => s.ToArray()).ToArray(); }
         public bool HasDrawing { get { return strokes.Count > 0; } }
+        /// <summary>Nothing drawn, and no example showing either.</summary>
+        public bool IsEmpty { get { return strokes.Count == 0 && sample == null; } }
         public void Clear() { strokes.Clear(); sample = null; answer = new float[10]; Invalidate(); }
         public void ShowSample(float[] pixels) { strokes.Clear(); sample = pixels; Invalidate(); }
         public void ShowAnswer(float[] shares) { answer = shares; Invalidate(); }
@@ -266,17 +282,17 @@ namespace PSNeuron.Ui
             y += Px(26);
             int best = 0;
             for (int i = 1; i < 10; i++) if (answer[i] > answer[best]) best = i;
-            bool any = answer.Any(v => v > 0);
+            bool any = !IsEmpty && answer.Any(v => v > 0);
             float row = (Height - y - Px(10)) / 10f, left = Px(150);
             Theme.Write(g, any ? best.ToString() : "?", Theme.Huge, any ? Theme.RedText : Theme.LineStrong, new RectangleF(Px(16), y, Px(100), row * 7), StringAlignment.Center, StringAlignment.Center);
-            Theme.Write(g, any ? answer[best].ToString("P0") + " sure" : "no guess yet", Theme.Small, Theme.Text2, new RectangleF(Px(6), y + row * 7, Px(120), Px(20)), StringAlignment.Center, StringAlignment.Near);
+            Theme.Write(g, !any ? "no guess yet" : Trained ? answer[best].ToString("P0") + " sure" : "a random guess", Theme.Small, Theme.Text2, new RectangleF(Px(6), y + row * 7, Px(120), Px(20)), StringAlignment.Center, StringAlignment.Near);
             for (int i = 0; i < 10; i++)
             {
                 float top = y + row * i;
                 Theme.Write(g, i.ToString(), Theme.MonoSmall, i == best && any ? Theme.Text : Theme.Muted, new RectangleF(left - Px(22), top, Px(16), row), StringAlignment.Center, StringAlignment.Center);
                 float w = Width - left - Px(20);
                 using (var b = new SolidBrush(Theme.Surface2)) g.FillRectangle(b, left, top + 2, w, row - 4);
-                using (var b = new SolidBrush(i == best ? Theme.RedFill : Theme.LineStrong)) g.FillRectangle(b, left, top + 2, w * answer[i], row - 4);
+                using (var b = new SolidBrush(i == best ? Theme.RedFill : Theme.LineStrong)) g.FillRectangle(b, left, top + 2, any ? w * answer[i] : 0, row - 4);
             }
         }
     }

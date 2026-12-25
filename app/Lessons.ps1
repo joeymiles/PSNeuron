@@ -163,6 +163,7 @@ function Get-SampleInput {
     switch ($app.LessonName) {
         'Digits' {
             if ($view.Digits.HasDrawing) { return , [PSNeuron.DigitGrid]::FromStrokes($view.Digits.GetStrokes()) }
+            if ($view.Digits.IsEmpty) { return , [float[]]::new(64) }
             return , $app.Test.Inputs[$app.Sample % $app.Test.Count]
         }
         'Health' { return , $app.Reading }
@@ -177,6 +178,7 @@ function Get-SampleLabel {
     switch ($app.LessonName) {
         'Digits' {
             if ($view.Digits.HasDrawing) { return 'your drawing' }
+            if ($view.Digits.IsEmpty) { return 'an empty picture' }
             return "test digit $($app.Sample % $app.Test.Count + 1) (a $([PSNeuron.FastNetwork]::Largest($app.Test.Targets[$app.Sample % $app.Test.Count])))"
         }
         'Health' { return 'the latest reading' }
@@ -194,7 +196,7 @@ function Update-Guesses {
     $from = [array]::LastIndexOf($words, '.') + 1
     $seen = [string[]]@($words | Select-Object -Skip $from | Select-Object -Last $t.LookBack)
     $best = @(0..($shares.Count - 1) | Sort-Object { -$shares[$_] } | Select-Object -First 8)
-    $view.Words.ShowGuess($t.LookBack, $seen, [bool[]]@($seen | ForEach-Object { $t.Known.ContainsKey($_) }), [string[]]$t.Names[$best], [double[]]$shares[$best], [bool]$app.Net.Epoch)
+    $view.Words.ShowGuess($t.LookBack, $seen, [bool[]]@($seen | ForEach-Object { $t.Known.ContainsKey($_) }), [string[]]$t.Names[$best], [double[]]$shares[$best], [bool]($app.Net.Epoch -or $app.Touched))
 }
 
 function Update-Causes([switch]$Full) {
@@ -212,7 +214,7 @@ function Update-Causes([switch]$Full) {
     # A fix for a problem that it can't know would only mislead.
     $showFix = $known -ne -1 -and $on.Count
     $view.Fault.ShowCauses([string[]]$r.Causes[$best], [double[]]$shares[$best], [string[]]@($decided | ForEach-Object { $r.Names[$_] }), [float[]]@($decided | ForEach-Object { $clues[$_] }),
-        "knows $($on.Count) of $said words", $answer, $(if ($known -ge -1) { $known -eq $best[0] }), $(if ($showFix) { $advice.Check }), $(if ($showFix) { $advice.Fix }), [bool]$app.Net.Epoch)
+        "knows $($on.Count) of $said words", $answer, $(if ($known -ge -1) { $known -eq $best[0] }), $(if ($showFix) { $advice.Check }), $(if ($showFix) { $advice.Fix }), [bool]($app.Net.Epoch -or $app.Touched))
     if ($view.Fault.ShowMap -and ($Full -or -not $app.Places -or $app.Frame % 3 -eq 0)) {
         $inside = [PSNeuron.Words]::Inside($app.Net, $r.Data.Inputs)
         $app.Places = [PSNeuron.Words]::Flatten($inside, $app.Places)
@@ -247,6 +249,7 @@ function Update-LessonView([switch]$Full) {
             $view.Map.SetLesson($app.Predict, $app.Dots.ToArray())
         }
         'Digits' {
+            $view.Digits.Trained = $app.Net.Epoch -or $app.Touched
             $view.Digits.ShowAnswer($app.Values[-1])
         }
         'Health' {
@@ -276,8 +279,14 @@ function Invoke-LessonButton([string]$Name) {
             Set-Note $Name "New dots, fresh network.$grown Press Train."
         }
         'Clear' {
-            if ($app.LessonName -eq 'Digits') { $view.Digits.Clear(); Update-Sample; $view.Digits.ShowAnswer([float[]]::new(10)); return }
+            if ($app.LessonName -eq 'Digits') {
+                $view.Digits.Clear()
+                Update-Sample
+                if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
+                return
+            }
             Stop-Training
+            $app.Change = $null
             Set-DotData @()
             Update-Everything
             Update-Coach -Now

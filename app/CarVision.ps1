@@ -425,7 +425,7 @@ function Update-CarStep {
     if (-not $training) {
         if ($s.Look -in 'Front', 'Shared') { $buttons += @{ Text = 'New picture'; Click = { New-CarPicture; Show-CarViews } } }
         if ($s.Scene) { $buttons += @{ Text = 'New scene'; Click = { New-CarScene $car.Step.Scene; Show-CarViews; Update-CarStep } } }
-        if ($s.Look -eq 'Merging' -and -not $missing.Count) { foreach ($j in @('No merging', 0), @('Within 3 m', 3), @('Within 7 m', 7)) { $buttons += @{ Text = $j[0]; Data = $j[1]; Click = { param($d) $car.Join = $d; Show-CarViews } } } }
+        if ($s.Look -eq 'Merging' -and -not $missing.Count) { foreach ($j in @('No merging', 0), @('Within 3 m', 3), @('Within 7 m', 7)) { $buttons += @{ Text = $j[0]; Data = $j[1]; Checked = $j[1] -eq $car.Join; Click = { param($d) $car.Join = $d; Show-CarViews; Update-CarStep } } } }
         if ($s.Look -eq 'Turned' -and $car.Straight) { $buttons += @{ Text = 'Turn them again'; Click = { Set-Straight $false } } }
     }
     if ($last) {
@@ -438,7 +438,10 @@ function Update-CarStep {
 function Set-CarButtons([object[]]$Buttons) {
     # Same idea as the main guide: a button that replaces itself is disposed after its click.
     $key = @($Buttons | ForEach-Object { "$($_.Text)|$($_.Primary)" }) -join ';'
-    if ($car.Key -eq $key) { return }
+    if ($car.Key -eq $key) {
+        for ($i = 0; $i -lt $Buttons.Count; $i++) { $car.Buttons[$i].Checked = [bool]$Buttons[$i].Checked }
+        return
+    }
     $car.Key = $key
     $focused = -not $car.Buttons.Count -or @($car.Buttons | Where-Object Focused).Count
     foreach ($b in $car.Buttons) { $car.Guide.Controls.Remove($b); $app.OldButtons.Add($b) }
@@ -447,6 +450,7 @@ function Set-CarButtons([object[]]$Buttons) {
     foreach ($b in $Buttons) {
         $new = New-Button $b.Text { & $this.Tag.Click $this.Tag.Data } $car.Guide -Primary:([bool]$b.Primary)
         $new.Tag = $b
+        $new.Checked = [bool]$b.Checked
         $width = [Windows.Forms.TextRenderer]::MeasureText($b.Text, $(if ($b.Primary) { $theme::Bold } else { $theme::Body })).Width + (Px 20)
         $new.SetBounds($x, $car.Guide.Height - (Px 37), $width, (Px 29))
         $x += $width + (Px 8)
@@ -518,7 +522,7 @@ function New-CarCrossing {
 function New-CarWindow {
     $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $w = [math]::Min((Px 1180), $area.Width - (Px 20)); $h = [math]::Min((Px 800), $area.Height - (Px 50))
-    $window = [Windows.Forms.Form]@{ Text = 'How a car learns to see'; BackColor = $theme::Back; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new($w, $h); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
+    $window = [Windows.Forms.Form]@{ Text = 'How a car learns to see'; BackColor = $theme::Back; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new($w, $h); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true; Icon = $form.Icon }
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
     $window.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
     # Closing the window keeps the trained networks and the place, for the next time it opens.

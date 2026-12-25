@@ -23,7 +23,7 @@ namespace PSNeuron.Ui
 
         public void Show(string smallHeading, string heading, string text, string reason, string todo, bool isDone, Color edge)
         {
-            kicker = smallHeading; title = heading; body = text ?? ""; why = reason ?? ""; task = todo ?? ""; done = isDone; accent = edge;
+            kicker = smallHeading; title = heading; body = Theme.Signs(text); why = Theme.Signs(reason); task = Theme.Signs(todo); done = isDone; accent = edge;
             AccessibleName = heading + ". " + body + " " + why + " " + task;
             Invalidate();
         }

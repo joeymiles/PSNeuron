@@ -137,6 +137,26 @@ namespace PSNeuron.Ui
             }
         }
 
+        /// <summary>One line. What doesn't fit ends in three dots.</summary>
+        public static void WriteLine(Graphics g, string text, Font font, Color color, RectangleF box)
+        {
+            using (var brush = new SolidBrush(color))
+            using (var format = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) g.DrawString(text, font, brush, box, format);
+        }
+
+        /// <summary>A name beside a neuron or a weight. Letters get a little smaller when a long word would be split in two.</summary>
+        public static void WriteName(Graphics g, string text, Color color, RectangleF box, StringAlignment across)
+        {
+            float widest = 1;
+            foreach (string word in text.Split(' ')) widest = Math.Max(widest, g.MeasureString(word, MonoSmall).Width);
+            if (widest < box.Width) { Write(g, text, MonoSmall, color, box, across, StringAlignment.Center); return; }
+            using (var small = new Font(MonoSmall.FontFamily, Math.Max(8 * Scale, MonoSmall.Size * box.Width / widest * 0.97f), FontStyle.Regular, GraphicsUnit.Pixel))
+                Write(g, text, small, color, box, across, StringAlignment.Center);
+        }
+
+        /// <summary>Gives negative numbers in a sentence a real minus sign. A hyphen lets the line break between it and the number.</summary>
+        public static string Signs(string text) { return System.Text.RegularExpressions.Regex.Replace(text ?? "", @"(?<![\w.)])-(?=\d)", "\u2212"); }
+
         public static void Heading(Graphics g, string text, float x, float y)
         {
             using (var b = new SolidBrush(Red)) g.FillRectangle(b, x, y + Px(3), Px(3), Px(11));
@@ -146,7 +166,6 @@ namespace PSNeuron.Ui
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-        /// <summary>Asks Windows for a dark title bar. Older versions ignore it.</summary>
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
         static extern int SetWindowTheme(IntPtr window, string app, string ids);
 
@@ -156,6 +175,7 @@ namespace PSNeuron.Ui
             control.HandleCreated += delegate { try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); } catch (Exception) { } };
         }
 
+        /// <summary>Asks Windows for a dark title bar. Older versions ignore it.</summary>
         public static void DarkTitleBar(Form form)
         {
             try { int on = 1; DwmSetWindowAttribute(form.Handle, 20, ref on, 4); }
@@ -189,14 +209,34 @@ namespace PSNeuron.Ui
         void DrawAll(Graphics g)
         {
             Draw(g);
-            if (!spot) return;
+            if (!spot || SpotOutside) return;
             using (var path = Theme.Round(new RectangleF(Px(1), Px(1), Width - Px(3), Height - Px(3)), Px(6)))
             using (var p = new Pen(Theme.Amber, Px(2.5))) g.DrawPath(p, path);
         }
 
         bool spot;
         /// <summary>Puts an amber frame around the control, to point a learner at it.</summary>
-        public bool Spot { get { return spot; } set { if (spot != value) { spot = value; Invalidate(); } } }
+        public bool Spot { get { return spot; } set { if (spot == value) return; spot = value; Invalidate(); if (SpotOutside) FrameAround(); } }
+
+        /// <summary>Controls whose text reaches their edge have the frame drawn around them instead.</summary>
+        protected virtual bool SpotOutside { get { return false; } }
+        Control framed;
+        void FrameAround()
+        {
+            if (framed != null) { framed.Paint -= PaintFrame; framed.Invalidate(); framed = null; }
+            if (!spot || Parent == null) return;
+            framed = Parent;
+            framed.Paint += PaintFrame;
+            framed.Invalidate();
+        }
+        void PaintFrame(object sender, PaintEventArgs e)
+        {
+            Theme.Quality(e.Graphics);
+            using (var path = Theme.Round(new RectangleF(Left - Px(5), Top - Px(4), Width + Px(10), Height + Px(7)), Px(6)))
+            using (var p = new Pen(Theme.Amber, Px(2))) e.Graphics.DrawPath(p, path);
+        }
+        protected override void OnMove(EventArgs e) { base.OnMove(e); if (framed != null) framed.Invalidate(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (framed != null) framed.Invalidate(); }
 
         /// <summary>Milliseconds the last redraw took.</summary>
         public double DrawTime { get; private set; }
@@ -251,7 +291,7 @@ namespace PSNeuron.Ui
             if (Primary) { fill = Theme.RedFill; edge = Theme.Red; text = Color.White; }
             else if (Tab && isChecked) { fill = Theme.Surface3; edge = Theme.Surface3; text = Theme.Text; }
             else if (Tab) { fill = Parent == null ? Theme.Surface : Parent.BackColor; edge = fill; text = Theme.Muted; }
-            else { fill = Theme.Surface2; edge = Theme.LineStrong; text = Theme.Text; }
+            else { fill = isChecked ? Theme.Surface3 : Theme.Surface2; edge = Theme.LineStrong; text = Theme.Text; }
             if (over && Enabled) { fill = Theme.Mix(fill, Color.White, down ? 0.02 : 0.08); if (Tab) text = Theme.Text; }
             if (!Enabled) { fill = Theme.Surface2; edge = Theme.Line; text = Theme.LineStrong; }
             using (var path = Theme.Round(box, Px(6)))
@@ -260,7 +300,7 @@ namespace PSNeuron.Ui
                 using (var p = new Pen(edge)) g.DrawPath(p, path);
                 if (Focused && ShowFocusCues) using (var p = new Pen(Theme.Amber, Px(1.5))) g.DrawPath(p, path);
             }
-            if (Tab && isChecked) using (var b = new SolidBrush(Theme.RedText)) g.FillRectangle(b, Px(10), Height - Px(3), Width - Px(20), Px(3));
+            if (isChecked) using (var b = new SolidBrush(Theme.RedText)) g.FillRectangle(b, Px(10), Height - Px(3), Width - Px(20), Px(3));
             Theme.Write(g, Text, Primary ? Theme.Bold : Theme.Body, text, new RectangleF(0, 0, Width, Height), StringAlignment.Center, StringAlignment.Center);
         }
     }
@@ -365,6 +405,8 @@ namespace PSNeuron.Ui
         public string Format { get; set; }
         public event EventHandler ValueChanged;
 
+        protected override bool SpotOutside { get { return true; } }
+
         public Slider()
         {
             SetStyle(ControlStyles.Selectable, true);
@@ -440,6 +482,8 @@ namespace PSNeuron.Ui
 
         public event Action<int, float> WeightChanged;
         public event Action<int> WeightSelected;
+
+        protected override bool SpotOutside { get { return true; } }
 
         public WeightList() { SetStyle(ControlStyles.Selectable, true); TabStop = true; AccessibleName = "Weights of the selected neuron"; }
 
@@ -574,7 +618,7 @@ namespace PSNeuron.Ui
                 int i = offset + row;
                 var bar = Bar(row);
                 if (i == selected) using (var b = new SolidBrush(Theme.Surface3)) g.FillRectangle(b, 0, bar.Y, Width, RowHeight);
-                Theme.Write(g, names[i], Theme.MonoSmall, i == selected ? Theme.Text : Theme.Text2, new RectangleF(Px(2), bar.Y, Px(96), RowHeight), StringAlignment.Near, StringAlignment.Center);
+                Theme.WriteName(g, names[i], i == selected ? Theme.Text : Theme.Text2, new RectangleF(Px(2), bar.Y, Px(96), RowHeight), StringAlignment.Near);
                 float mid = bar.X + bar.Width / 2, y = bar.Y + RowHeight / 2f, x = mid + (float)(ToPlace(weights[i]) * bar.Width / 2);
                 using (var p = new Pen(Theme.LineStrong, Px(2))) g.DrawLine(p, bar.X, y, bar.Right, y);
                 using (var p = new Pen(weights[i] >= 0 ? Theme.Red : Theme.Blue, Px(4))) g.DrawLine(p, mid, y, x, y);
@@ -594,7 +638,7 @@ namespace PSNeuron.Ui
     {
         string note = "";
         Color edge = Theme.Red;
-        public string Note { get { return note; } set { note = value ?? ""; AccessibleName = note; Invalidate(); } }
+        public string Note { get { return note; } set { note = Theme.Signs(value); AccessibleName = note; Invalidate(); } }
         public Color Edge { get { return edge; } set { edge = value; Invalidate(); } }
         public string Heading { get; set; }
         public Font TextFont { get; set; }

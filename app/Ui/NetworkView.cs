@@ -36,7 +36,8 @@ namespace PSNeuron.Ui
         /// </summary>
         public bool OnlyActive { get; set; }
         public bool Flowing { get; set; }
-        public string Tip { get; set; }
+        string tip;
+        public string Tip { get { return tip; } set { tip = Theme.Signs(value); } }
         public int SelectedLayer { get; set; }
         public int SelectedIndex { get; set; }
         public int WalkLayer { get; set; }
@@ -214,8 +215,8 @@ namespace PSNeuron.Ui
             string[] names = layer == 0 ? InputNames : layer == sizes.Length - 1 ? OutputNames : null;
             if (names != null && i < names.Length)
             {
-                var box = layer == 0 ? new RectangleF(Px(4), p.Y - Px(16), p.X - r - Px(10), Px(32)) : new RectangleF(p.X + r + Px(6), p.Y - Px(16), Width - p.X - r - Px(8), Px(32));
-                Theme.Write(g, names[i], Theme.MonoSmall, Theme.Text2, box, layer == 0 ? StringAlignment.Far : StringAlignment.Near, StringAlignment.Center);
+                var box = layer == 0 ? new RectangleF(Px(4), p.Y - Px(24), p.X - r - Px(10), Px(48)) : new RectangleF(p.X + r + Px(6), p.Y - Px(24), Width - p.X - r - Px(8), Px(48));
+                Theme.WriteName(g, names[i], Theme.Text2, box, layer == 0 ? StringAlignment.Far : StringAlignment.Near);
             }
         }
 

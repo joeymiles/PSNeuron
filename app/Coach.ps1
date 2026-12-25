@@ -168,16 +168,18 @@ function New-LessonRace([string]$By) {
     New-PSNeuronRace @p
 }
 
+function Format-Epochs([int]$Count) { "$('{0:N0}' -f $Count) epoch$(if ($Count -ne 1) { 's' })" }
+
 function Get-RaceStory([string]$By, [object[]]$Results) {
     # First what happened here, from the results. Then why, which holds in general.
     if ($By -eq 'Change') {
         $a = $Results[0]; $b = $Results[1]
         $story = if ($a.ReadyAt -and $b.ReadyAt) {
             $words = if ($b.ReadyAt -lt $a.ReadyAt / 1.3) { 'Your change helped here: it got there sooner' } elseif ($b.ReadyAt -gt $a.ReadyAt * 1.3) { 'Your change slowed it down here: it got there later' } else { 'Your change made little difference to the speed' }
-            "$words, after $('{0:N0}' -f $b.ReadyAt) epochs, against $('{0:N0}' -f $a.ReadyAt) before."
+            "$words, after $(Format-Epochs $b.ReadyAt), against $('{0:N0}' -f $a.ReadyAt) before."
         }
-        elseif ($b.ReadyAt) { "Your change made the difference: it got there after $('{0:N0}' -f $b.ReadyAt) epochs, and the old settings didn't in this time." }
-        elseif ($a.ReadyAt) { "Your change hurt here: it didn't get there in this time, and the old settings did after $('{0:N0}' -f $a.ReadyAt) epochs." }
+        elseif ($b.ReadyAt) { "Your change made the difference: it got there after $(Format-Epochs $b.ReadyAt), and the old settings didn't in this time." }
+        elseif ($a.ReadyAt) { "Your change hurt here: it didn't get there in this time, and the old settings did after $(Format-Epochs $a.ReadyAt)." }
         else { "Neither got there in this time. The old settings removed $(Format-Share $a.Learned) of the error, and yours $(Format-Share $b.Learned)." }
         return "$story It worked from $($b.Worked) of 5 random starts, against $($a.Worked) before.`n`nWhy: $($app.Change.Why)"
     }
@@ -185,7 +187,7 @@ function Get-RaceStory([string]$By, [object[]]$Results) {
     $failed = @($Results | Where-Object { -not $_.ReadyAt })
     $story = if (-not $best.Count) { 'None of these got there in the time given. ' }
     elseif ($best.Count -gt 1 -and $best[1].ReadyAt -le $best[0].ReadyAt * 1.3) { "$($best[0].Label) and $($best[1].Label) were about equally quick here. " }
-    else { "$($best[0].Label) got there first here, after $('{0:N0}' -f $best[0].ReadyAt) epochs. " }
+    else { "$($best[0].Label) got there first here, after $(Format-Epochs $best[0].ReadyAt). " }
     if ($failed.Count -and $best.Count) { $story += "$(($failed | ForEach-Object Label) -join ' and ') didn't get there in time. " }
     $risky = @($Results | Where-Object { $_.ReadyAt -and $_.Worked -lt $_.Starts })
     if ($risky.Count) { $story += "$($risky[0].Label) worked from only $($risky[0].Worked) of $($risky[0].Starts) random starts, so it depends on luck. " }
@@ -277,7 +279,7 @@ function Start-Race([string]$By) {
 }
 
 function New-CompareWindow {
-    $window = [Windows.Forms.Form]@{ Text = "Compare settings: $($app.Lesson.Title)"; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new((Px 820), (Px 640)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
+    $window = [Windows.Forms.Form]@{ Text = "Compare settings: $($app.Lesson.Title)"; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new((Px 820), (Px 640)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true; Icon = $form.Icon }
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
     $window.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
     $script:compare = @{ Window = $window; Race = $null; Finished = $false; Frame = 0; Results = $null; By = $null; Tabs = @(); Use = $null; Chosen = $null; Current = -1 }

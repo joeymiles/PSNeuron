@@ -183,6 +183,61 @@ try {
         foreach ($by in -1, 1, 1) { Move-Sample $by }
         Confirm-That ($note.Note -match 'next word here is') 'The arrows did nothing.'
     }
+    Check 'weights changed by hand are explained, seen by the coach, and can be undone' {
+        Open-Lesson Neuron
+        Invoke-Training-For 1
+        $weights = $app.Net.GetNeuronWeights(0, 0) -join ' '
+        $epochs = $app.Net.Epoch
+        Edit-Neuron Randomize
+        Confirm-That ($guide.Heading -like 'You gave*' -and $app.Net.Loss($app.Data) -gt 0) "The guide says $($guide.Heading)"
+        Test-GuideFits 'a neuron with new weights'
+        if ([math]::Abs($app.Net.Loss($app.Data) - $app.Net.LossHistory[-1]) -gt 0.01) { Confirm-That (-not [double]::IsNaN($lossView.Now)) 'The graph hides the new loss.' }
+        Edit-Neuron ClearBias
+        Confirm-That ($guide.Heading -like 'You set the bias*') "The guide says $($guide.Heading)"
+        Test-GuideFits 'a bias set to 0'
+        Confirm-That (-not ($guideButtons | Where-Object Text -eq 'Compare before and after')) 'It offers a comparison that can show nothing.'
+        Invoke-Click ($guideButtons | Where-Object Text -eq 'Undo')
+        Confirm-That (($app.Net.GetNeuronWeights(0, 0) -join ' ') -eq $weights -and $app.Net.Epoch -eq $epochs) 'Undo did not bring the weights back.'
+        Confirm-That ([double]::IsNaN($lossView.Now) -and -not $app.Change) 'The change is still there after Undo.'
+        # A change of settings and a change by hand, one after the other, are undone together.
+        $rate = $app.Net.LearningRate
+        $sldRate.Value = 2.0
+        $before = Get-Setup; $app.Net.LearningRate = 2.0; Show-RateChange $before
+        Edit-Neuron ClearBias
+        Confirm-That ($guideButtons | Where-Object Text -eq 'Compare before and after') 'The new learning rate cannot be compared.'
+        Undo-Change
+        Confirm-That (($app.Net.GetNeuronWeights(0, 0) -join ' ') -eq $weights -and [math]::Abs($app.Net.LearningRate - $rate) -lt 1e-6) 'Undo forgot one of the two changes.'
+        Edit-Neuron Randomize
+        Invoke-Click ($guideButtons | Where-Object Text -eq 'Back to the coach')
+        Confirm-That ($guide.Heading -eq $app.Advice.Title) 'The coach did not come back.'
+    }
+    Check 'the coach notices a dot in the wrong place' {
+        Open-Lesson Dots
+        $null = $app.Net.TrainFor($app.Data, 2000, 5000)
+        Update-Everything; Update-Coach -Now
+        Confirm-That ($guide.Body -like '*100%*') "The coach says $($guide.Body)"
+        $view.Map.GetType().GetField('DotAdded', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($view.Map).Invoke(0.5, 0.5, 0)
+        Confirm-That ($guide.Body -notlike '*100%*') "The coach still says $($guide.Body)"
+    }
+    Check 'an empty drawing pad and the network show the same' {
+        Open-Lesson Digits
+        Confirm-That (($app.Values[0] -join ' ') -eq ($app.Test.Inputs[0] -join ' ') -and -not $view.Digits.IsEmpty) 'The first digit is only in one of the two.'
+        Invoke-LessonButton Clear
+        Confirm-That ($view.Digits.IsEmpty -and ($app.Values[0] | Measure-Object -Sum).Sum -eq 0) 'The network still sees a digit.'
+        Confirm-That ((Get-SampleLabel) -eq 'an empty picture') "The label says $(Get-SampleLabel)"
+    }
+    Check 'the readable engine says how far it is' {
+        Open-Lesson Words
+        $cmbEngine.SelectedIndex = 1
+        try {
+            Start-Training
+            for ($i = 0; $i -lt 6; $i++) { Invoke-Frame }
+            Stop-Training
+            Confirm-That ($app.Net.Epoch -eq 0 -and $note.Heading -like 'Stopped *% into epoch 1') "The note says $($note.Heading)"
+            Confirm-That ($lblStats.Text -like 'Epoch 0 and *%*') "The numbers say $($lblStats.Text)"
+        }
+        finally { $cmbEngine.SelectedIndex = 0 }
+    }
     Check 'neurons and layers can be added and removed' {
         Open-Lesson XOR
         $answers = foreach ($x in $app.Data.Inputs) { $app.Net.Predict($x)[0] }
@@ -397,7 +452,8 @@ try {
         Confirm-That ($btnCompare.Visible -and $btnCompare.Enabled) 'Compare settings is missing during the course.'
         Stop-Course
         Update-CourseMenu
-        Confirm-That ($courseMenu.Items[0].Text -eq 'Continue: chapter 2, step 3' -and $courseMenu.Items[2].Checked -and -not $courseMenu.Items[3].Checked) "The menu starts with $($courseMenu.Items[0].Text)"
+        $tick = "*$([char]0x2713)"
+        Confirm-That ($courseMenu.Items[0].Text -eq 'Continue: chapter 2, step 3' -and $courseMenu.Items[2].Text -like $tick -and $courseMenu.Items[3].Text -notlike $tick) "The menu starts with $($courseMenu.Items[0].Text)"
         $courseMenu.Items[0].PerformClick()
         Confirm-That ($app.Course.Chapter -eq 1) 'The menu did not continue the course.'
         Stop-Course -Finished

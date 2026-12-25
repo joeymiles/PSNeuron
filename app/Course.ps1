@@ -146,7 +146,7 @@ $chapters = @(
                 After = { "The same network now reads $(Format-Share $app.Net.Accuracy($app.Test)) of the hidden pictures. More examples did what more training could not." }
             }
             @{ Title = 'Try it with your own handwriting'
-                Setup = { if ($app.LessonName -ne 'Digits' -or $app.Data.Count -lt 1000 -or $app.Net.Epoch -lt 5) { Open-CourseLesson Digits @(24) 0.02 30; Set-DigitExamples 1500; Reset-Network; $null = $app.Net.TrainFor($app.Data, 30, 3000); Update-Everything } else { Stop-Training } }
+                Setup = { if ($app.LessonName -ne 'Digits' -or $app.Data.Count -lt 1000 -or $app.Net.Epoch -lt 5) { Open-CourseLesson Digits @(24) 0.02 30; Set-DigitExamples 1500; Reset-Network; $null = $app.Net.TrainFor($app.Data, 30, 3000); Update-Everything } else { Stop-Training }; Invoke-LessonButton Clear }
                 Text  = 'Nobody told it what a 7 looks like. It worked that out from the examples. Draw large and in the middle, and watch the bars: they show how sure it is of each digit. It will also get some wrong. A drawing that looks unlike its examples can fool it, and it may still sound sure.'
                 Task  = 'Draw a digit with the mouse.'; Spot = 'Digits'
                 Done  = { $view.Digits.HasDrawing }; Show = { $view.Digits.DrawSeven() }

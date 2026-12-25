@@ -61,7 +61,7 @@ namespace PSNeuron.Ui
 
         protected static void Bar(Graphics g, string name, double share, float x, float y, float width, float height, float nameWidth, bool first)
         {
-            Theme.Write(g, name, Theme.Small, first ? Theme.Text : Theme.Text2, new RectangleF(x, y, nameWidth, height), StringAlignment.Near, StringAlignment.Center);
+            Theme.WriteLine(g, name, Theme.Small, first ? Theme.Text : Theme.Text2, new RectangleF(x, y, nameWidth, height));
             float left = x + nameWidth + Px(4), room = width - nameWidth - Px(50), h = Math.Min(height - Px(5), Px(16)), top = y + (height - h) / 2;
             using (var b = new SolidBrush(Theme.Surface3)) g.FillRectangle(b, left, top, room, h);
             using (var b = new SolidBrush(first ? Theme.RedFill : Theme.LineStrong)) g.FillRectangle(b, left, top, room * (float)share, h);
@@ -188,19 +188,22 @@ namespace PSNeuron.Ui
             g.Clear(Theme.Surface);
             Theme.Heading(g, "Paste or type a report", Px(16), Px(14));
             DrawBox(g);
-            if (map) DrawMap(g); else DrawAnswer(g, true);
+            if (map) DrawMap(g); else DrawAnswer(g, true, Rows(g));
         }
 
         /// <summary>How much room the answer needs from the top, to check that it all fits.</summary>
-        public float ContentHeight(Graphics g) { return DrawAnswer(g, false); }
+        public float ContentHeight(Graphics g) { return DrawAnswer(g, false, Rows(g)); }
 
-        float DrawAnswer(Graphics g, bool draw)
+        // A long fix in a small window gets the room of the less likely causes.
+        int Rows(Graphics g) { int rows = 3; while (rows > 1 && DrawAnswer(g, false, rows) > Height) rows--; return rows; }
+
+        float DrawAnswer(Graphics g, bool draw, int rows)
         {
             float y = BelowBox, x = Px(16), w = Width - Px(32);
             if (draw)
             {
-                for (int i = 0; i < causes.Length; i++) Bar(g, causes[i], shares[i], x, y + Px(21) * i, w, Px(21), Px(164), i == 0);
-                y += Px(21) * 3 + Px(3);
+                for (int i = 0; i < Math.Min(rows, causes.Length); i++) Bar(g, causes[i], shares[i], x, y + Px(21) * i, w, Px(21), Px(164), i == 0);
+                y += Px(21) * rows + Px(3);
                 if (!trained)
                 {
                     Theme.Write(g, "Not trained yet, so this is a random guess. Press Train.", Theme.Small, Theme.Text2, new RectangleF(x, y, w, Px(20)), StringAlignment.Near, StringAlignment.Center);
@@ -216,7 +219,7 @@ namespace PSNeuron.Ui
                 }
                 if (words.Length == 0) Theme.Write(g, "none: it knows no word of this report", Theme.Small, Theme.Amber, new RectangleF(x, y + Px(20), w, Px(22)), StringAlignment.Near, StringAlignment.Center);
             }
-            else y += Px(21) * 3 + Px(3);
+            else y += Px(21) * rows + Px(3);
             y += Px(47);
             if (!string.IsNullOrEmpty(answer))
             {
@@ -259,18 +262,32 @@ namespace PSNeuron.Ui
                 var c = at(dots[i]);
                 using (var b = new SolidBrush(Colors[groups[i] % Colors.Length])) g.FillEllipse(b, c.X - Px(4), c.Y - Px(4), Px(8), Px(8));
             }
-            // Names go where their dots are, and move down when another name is already there.
+            // Each name goes to the free place nearest to its dots.
+            var points = dots.Select(at).ToList();
             var taken = new List<RectangleF>();
+            if (here != null) { var c = at(here); taken.Add(new RectangleF(c.X - Px(11), c.Y - Px(11), Px(22), Px(22))); }
             for (int k = 0; k < groupNames.Length; k++)
             {
-                var mine = Enumerable.Range(0, dots.Length).Where(i => groups[i] == k).Select(i => at(dots[i])).ToList();
+                var mine = Enumerable.Range(0, dots.Length).Where(i => groups[i] == k).Select(i => points[i]).ToList();
                 if (mine.Count == 0) continue;
                 var size = g.MeasureString(groupNames[k], Theme.Small);
-                var box = new RectangleF(Math.Clamp(mine.Average(p => p.X) - size.Width / 2, r.X + 2, Math.Max(r.X + 2, r.Right - size.Width - 2)), Math.Max(r.Y + 2, mine.Average(p => p.Y) - size.Height - Px(6)), size.Width, size.Height);
-                for (int tries = 0; tries < 40 && taken.Any(t => t.IntersectsWith(box)); tries++) box.Y = box.Y + box.Height + Px(4) > r.Bottom ? r.Y + 2 : box.Y + Px(6);
-                taken.Add(box);
-                using (var b = new SolidBrush(Color.FromArgb(200, Theme.Back))) g.FillRectangle(b, box);
-                Theme.Write(g, groupNames[k], Theme.Small, Colors[k % Colors.Length], box, StringAlignment.Center, StringAlignment.Center);
+                float cx = mine.Average(p => p.X), cy = mine.Average(p => p.Y);
+                var best = RectangleF.Empty;
+                double least = double.MaxValue;
+                for (float y = r.Y + 2; y + size.Height < r.Bottom - 2; y += Px(6))
+                    for (float x = r.X + 2; x + size.Width < r.Right - 2; x += Px(10))
+                    {
+                        var box = new RectangleF(x, y, size.Width, size.Height);
+                        double dx = Math.Max(0, Math.Max(x - cx, cx - x - size.Width)), dy = y + size.Height / 2 - cy;
+                        double cost = Math.Sqrt(dx * dx + dy * dy) / Px(1);
+                        if (cost >= least) continue;
+                        cost += 1000 * taken.Count(t => t.IntersectsWith(box));
+                        var near = RectangleF.Inflate(box, Px(3), Px(2));
+                        if (cost < least) cost += 25 * points.Count(near.Contains);
+                        if (cost < least) { least = cost; best = box; }
+                    }
+                taken.Add(best);
+                Theme.Write(g, groupNames[k], Theme.Small, Colors[k % Colors.Length], RectangleF.Inflate(best, 1, 1), StringAlignment.Center, StringAlignment.Center);
             }
             if (here != null)
             {
