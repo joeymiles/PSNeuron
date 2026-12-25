@@ -26,7 +26,13 @@ function Invoke-Training-For([double]$Seconds) {
 
 function Test-GuideFits([string]$Name) {
     $g = $guide.CreateGraphics()
-    try { Confirm-That ($guide.TextHeight($g) -le $guide.TextRoom) "The text of $Name needs $([int]$guide.TextHeight($g)) pixels and has $($guide.TextRoom)." }
+    # Reported right away and counted, so that one long text doesn't hide the others.
+    try {
+        if ($guide.TextHeight($g) -gt $guide.TextRoom) {
+            $script:windowFailures++
+            Write-Host "  FAIL  the text of $Name needs $([int]$guide.TextHeight($g)) pixels and has $($guide.TextRoom)"
+        }
+    }
     finally { $g.Dispose() }
     $right = ($guideButtons | ForEach-Object Right | Measure-Object -Maximum).Maximum
     Confirm-That ($right -le $guide.Width) "The buttons of $Name do not fit."

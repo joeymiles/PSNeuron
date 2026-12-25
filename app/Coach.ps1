@@ -42,12 +42,12 @@ function Set-GuideButtons([object[]]$Buttons) {
 }
 
 function Set-GuideLayout {
-    $guide.ButtonRoom = Px 42
+    $guide.ButtonRoom = Px 38
     $x = Px 18
     foreach ($b in $guideButtons) {
         $font = if ($b.Primary) { $theme::Bold } else { $theme::Body }
         $width = [windows.Forms.TextRenderer]::MeasureText($b.Text, $font).Width + (Px 20)
-        $b.SetBounds($x, $guide.Height - (Px 40), $width, (Px 30))
+        $b.SetBounds($x, $guide.Height - (Px 37), $width, (Px 29))
         $x += $width + (Px 8)
     }
 }

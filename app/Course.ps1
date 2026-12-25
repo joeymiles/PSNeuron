@@ -31,7 +31,7 @@ $chapters = @(
                 Text  = 'Each dot on the map is a server. Further right means busier, and further up means more errors. Someone marked the red ones as "needs attention" and the blue ones as "fine". We could write a rule for that. Instead, we will show a machine these examples and let it find the rule. That is machine learning, and sorting things into groups like this is called classification. (The servers are made up.)'
             }
             @{ Title = 'What a neuron does'
-                Text = 'The circle on the right is a neuron. It takes each input, multiplies it by a number called a weight, and adds the results. It also adds a fixed push called the bias. Then it squeezes the total into a number from 0 to 1. Near 1 means "needs attention". The curve on the right shows the squeeze, and the amber dot is this server.'
+                Text = 'The circle on the right is a neuron. It multiplies each input by a number called a weight and adds the results, plus a fixed push called the bias. Then it squeezes the total into a number from 0 to 1. Near 1 means "needs attention". The curve shows the squeeze, and the amber dot is this server.'
                 Task = 'Click one of the two lines. A line is a weight.'; Spot = 'Network'; Curve = $true
                 Done = { $app.Seen.Edge }; Show = { $app.Seen.Edge = $true; Select-Neuron 1 0; $weightList.Selected = 0; Set-Note 'This connection' (Get-WeightNote 1 0 0) }
                 After = 'The card on the right says what that weight does to this server''s total.'

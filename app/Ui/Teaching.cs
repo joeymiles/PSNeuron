@@ -43,7 +43,7 @@ namespace PSNeuron.Ui
 
         float Words(Graphics g, Font font, bool draw)
         {
-            float x = Px(18), width = Width - Px(34) - CurveWidth, y = Px(30);
+            float x = Px(18), width = Width - Px(34) - CurveWidth, y = Px(28);
             y = Flow(g, title, Theme.Lead, Theme.Text, x, y, width, draw) + Px(3);
             y = Flow(g, body, font, Theme.Text2, x, y, width, draw) + Px(4);
             if (why.Length > 0) y = Flow(g, "Why: " + why, font, Theme.Text2, x, y, width, draw) + Px(4);
