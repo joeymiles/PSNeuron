@@ -1,0 +1,10 @@
+"Cause","Check","Fix"
+"Expired certificate","openssl s_client -connect www.example.com:443 -servername www.example.com | openssl x509 -noout -dates","Renew the certificate, install it, and reload the service. Then check the dates again: often the new file is there, but the old one is still being served."
+"Wrong name on certificate","openssl x509 -noout -ext subjectAltName -in site.crt","Request a certificate that lists every name people use, or send them to a name that is on it. A wildcard covers one level only."
+"Missing intermediate","openssl s_client -connect www.example.com:443 -servername www.example.com -showcerts","Put the intermediate certificate from the CA in the file the server sends, after the server's own certificate, and reload."
+"Root not trusted","openssl verify -CAfile company-root.crt -untrusted chain.crt site.crt","Get the root certificate from your own CA team and add it to the trust store of the client. If a device signed its own certificate, replace that one. Don't turn checking off."
+"Wrong private key","openssl x509 -noout -pubkey -in site.crt
+openssl pkey -pubout -in site.key","The two outputs must be the same. Use the key the request was made with, or make a new key and request a new certificate. If they match, put the server's certificate first in the file, before the chain."
+"Public key not on server","ssh -v deploy@web01","Add the public key, the .pub file, to ~/.ssh/authorized_keys of the right user on the server. ssh-copy-id can do that. Never copy the private key."
+"File permissions too open","ls -ld ~ ~/.ssh ~/.ssh/*","Only the owner may read the private key: chmod 600, or on Windows remove the other users from its permissions. On the server: chmod 700 ~/.ssh and chmod 600 on authorized_keys, owned by that user."
+"Host key changed","ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub","Run the check on the server itself and compare the fingerprint with the warning. Only if they match, remove the old one: ssh-keygen -R web01. If not, stop: it could be an attack."

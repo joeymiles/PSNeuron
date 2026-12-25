@@ -8,7 +8,7 @@ if (-not ('PSNeuron.FastNetwork' -as [type])) {
 }
 . (Join-Path $PSScriptRoot 'Classic' 'NeuralNetwork.ps1')
 . (Join-Path $PSScriptRoot 'Data.ps1')
-. (Join-Path $PSScriptRoot 'Forecast.ps1')
+. (Join-Path $PSScriptRoot 'Text.ps1')
 . (Join-Path $PSScriptRoot 'Advice.ps1')
 . (Join-Path $PSScriptRoot 'Compare.ps1')
 

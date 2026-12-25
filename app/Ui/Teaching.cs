@@ -23,7 +23,7 @@ namespace PSNeuron.Ui
 
         public void Show(string smallHeading, string heading, string text, string reason, string todo, bool isDone, Color edge)
         {
-            kicker = smallHeading; title = heading; body = text ?? ""; why = reason ?? ""; task = todo ?? ""; done = isDone; accent = edge;
+            kicker = smallHeading; title = heading; body = Theme.Signs(text); why = Theme.Signs(reason); task = Theme.Signs(todo); done = isDone; accent = edge;
             AccessibleName = heading + ". " + body + " " + why + " " + task;
             Invalidate();
         }
@@ -126,6 +126,7 @@ namespace PSNeuron.Ui
         Row[] rows = new Row[0];
         int epochs = 1;
         public string ScoreTitle { get; set; }
+        public string GoalTitle { get; set; } = "90% less error by";
 
         public void SetRows(Row[] lanes, int allEpochs) { rows = lanes; epochs = allEpochs; Invalidate(); }
 
@@ -161,7 +162,7 @@ namespace PSNeuron.Ui
 
             float y = r.Bottom + Px(26);
             float[] at = { 0.03f, 0.23f, 0.36f, 0.52f, 0.64f };
-            string[] heads = { "", ScoreTitle, "90% there after", "Starts OK", "In the coach's words" };
+            string[] heads = { "", ScoreTitle, GoalTitle, "Starts OK", "In the coach's words" };
             Action<int, string, Font, Color, float> cell = (c, text, font, color, cy) =>
             {
                 float left = r.X + r.Width * at[c], right = c + 1 < at.Length ? r.X + r.Width * at[c + 1] : r.Right;

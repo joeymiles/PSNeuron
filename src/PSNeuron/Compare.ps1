@@ -26,7 +26,7 @@ function New-PSNeuronRace {
     $choices = switch ($By) {
         'Activation' { foreach ($a in 'Sigmoid', 'tanh', 'ReLU') { @{ Label = $a; Activation = $a } } }
         'LearningRate' { foreach ($f in 0.1, 1, 10) { $r = [math]::Clamp($LearningRate * $f, 0.001, 5.0); @{ Label = 'rate ' + $r.ToString('0.####'); LearningRate = $r } } }
-        'Size' { foreach ($s in $Sizes) { @{ Label = $(if (@($s).Count) { "$(@($s) -join '+') neurons" } else { 'no hidden layer' }); Hidden = [int[]]@($s) } } }
+        'Size' { foreach ($s in $Sizes) { @{ Label = $(if (@($s).Count) { "$(@($s) -join '+') neuron$(if ("$s" -ne '1') { 's' })" } else { 'no hidden layer' }); Hidden = [int[]]@($s) } } }
     }
     foreach ($c in $choices) {
         $h = if ($c.ContainsKey('Hidden')) { $c.Hidden } else { $Hidden }
@@ -44,20 +44,25 @@ function Get-PSNeuronRaceResult {
       One row per setting: how well its typical run did, how soon it got there, and what the coach says about it.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)] [PSNeuron.Race]$Race, [PSNeuron.Dataset]$TestData)
+    param(
+        [Parameter(Mandatory, Position = 0)] [PSNeuron.Race]$Race,
+        [PSNeuron.Dataset]$TestData,
+        # The share of the error that has to go before a run counts as ready.
+        [ValidateRange(0.01, 0.99)] [double]$Goal = 0.9
+    )
     foreach ($lane in $Race.Lanes) {
         $net = $lane.Typical()
         $advice = Get-PSNeuronAdvice $net $Race.Data
         $guess = $advice.Checkup.GuessLoss
         $curve = $lane.Curve()
         $ready = 0
-        for ($e = 0; $e -lt $curve.Count; $e++) { if ($curve[$e] -le 0.1 * $guess) { $ready = $e + 1; break } }
-        $worked = @($lane.Networks | Where-Object { $_.LossHistory[$_.LossHistory.Count - 1] -le 0.1 * $guess }).Count
+        for ($e = 0; $e -lt $curve.Count; $e++) { if ($curve[$e] -le (1 - $Goal) * $guess) { $ready = $e + 1; break } }
+        $worked = @($lane.Networks | Where-Object { $_.LossHistory[$_.LossHistory.Count - 1] -le (1 - $Goal) * $guess }).Count
         [pscustomobject]@{
             Label    = $lane.Label
             Learned  = if ([double]::IsNaN($advice.Learned)) { 0.0 } else { [math]::Clamp($advice.Learned, 0.0, 1.0) }
             Accuracy = $net.Accuracy($(if ($TestData) { $TestData } else { $Race.Data }))
-            # The first epoch at which nine tenths of the error was gone. 0 means never.
+            # The first epoch at which the goal was reached. 0 means never.
             ReadyAt  = $ready
             Worked   = $worked
             Starts   = $lane.Networks.Count

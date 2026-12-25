@@ -23,7 +23,8 @@ class Neuron {
     [float[]] hidden $Weights
     [Neuron[]] hidden $InputNeurons
     [bool]    hidden $IsInput
-    [float[]] hidden $NetworkErrors
+    # Every neuron it feeds sends some of the blame back. This is the sum so far.
+    [double]  hidden $Blame
     [float]   hidden $LearningRate
     [string]  hidden $ActivationFunction
     [float]   hidden $LastZ
@@ -39,7 +40,7 @@ class Neuron {
         $this.InputNeurons = $InputNeurons
         $this.NumberOfInputs = $NumberOfInputs
         $this.Value = 0.0
-        $this.NetworkErrors = @()
+        $this.Blame = 0.0
         $this.LearningRate = $LearningRate
         $this.ActivationFunction = $ActivationFunction
         $this.IsInput = (-not $InputNeurons) -or ($InputNeurons.Count -eq 0)
@@ -113,24 +114,28 @@ class Neuron {
         if ($InputValues.Count -ne $this.NumberOfInputs) {
             throw "Input feature count does not match the expected number of inputs ($($this.NumberOfInputs))."
         }
+        # A local name for the weights: looking up $this.Weights in every round would take most of the time.
+        $w = $this.Weights
+        $count = $this.NumberOfInputs
         $z = 0.0
-        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) { $z += $this.Weights[$i] * $InputValues[$i] }
-        $z += $this.Weights[$this.NumberOfInputs]  # bias
+        for ($i = 0; $i -lt $count; $i++) { $z += $w[$i] * $InputValues[$i] }
+        $z += $w[$count]  # bias
         $this.LastZ = $z
         $this.Value = $this.ApplyActivation($z)
         return $this.Value
     }
 
     [float] GetOutput() {
+        $w = $this.Weights
+        $from = $this.InputNeurons
+        $count = $this.NumberOfInputs
         $z = 0.0
-        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) { $z += $this.Weights[$i] * $this.InputNeurons[$i].Value }
-        $z += $this.Weights[$this.NumberOfInputs]  # bias
+        for ($i = 0; $i -lt $count; $i++) { $z += $w[$i] * $from[$i].Value }
+        $z += $w[$count]  # bias
         $this.LastZ = $z
         $this.Value = $this.ApplyActivation($z)
         return $this.Value
     }
-
-    AddError([float]$Err) { $this.NetworkErrors += $Err }
 
     [float] GetDerivative() {
         switch ($this.ActivationFunction) {
@@ -149,47 +154,54 @@ class Neuron {
         return ($this.Value - $target) * $this.GetDerivative()
     }
 
+    # Moves each weight against its share of the mistake. An input at 0 had no part in it.
+    hidden LearnFrom([float[]]$NetworkInputs, [float]$err) {
+        $w = $this.Weights
+        $rate = $this.LearningRate
+        $count = $this.NumberOfInputs
+        for ($i = 0; $i -lt $count; $i++) {
+            if ($NetworkInputs[$i]) { $w[$i] -= $NetworkInputs[$i] * $err * $rate }
+        }
+        $w[$count] -= $err * $rate  # bias
+    }
+
+    # The same, and passes the blame back to the neurons it listens to.
+    hidden LearnFrom([Neuron[]]$from, [float]$err) {
+        $w = $this.Weights
+        $rate = $this.LearningRate
+        $count = $this.NumberOfInputs
+        for ($i = 0; $i -lt $count; $i++) {
+            $from[$i].Blame += $err * $w[$i]
+            $w[$i] -= $from[$i].Value * $err * $rate
+        }
+        $w[$count] -= $err * $rate  # bias
+    }
+
     # Output neuron of a network with no hidden layer: learns straight from the inputs.
     backPropagate([float]$target, [float[]]$NetworkInputs) {
         $err = $this.GetError($target)
-        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) {
-            $this.Weights[$i] -= $NetworkInputs[$i] * $err * $this.LearningRate
-        }
-        $this.Weights[$this.NumberOfInputs] -= $err * $this.LearningRate
+        $this.LearnFrom($NetworkInputs, $err)
     }
 
     backPropagate([float]$target) {
         $err = $this.GetError($target)
-        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) {
-            $this.InputNeurons[$i].AddError($err * $this.Weights[$i])
-            $this.Weights[$i] -= $this.InputNeurons[$i].Value * $err * $this.LearningRate
-        }
-        # bias update
-        $this.Weights[$this.NumberOfInputs] -= $err * $this.LearningRate
+        $this.LearnFrom($this.InputNeurons, $err)
     }
 
     [float] GetError() {
-        $sum = 0.0
-        foreach ($ne in $this.NetworkErrors) { $sum += $ne }
-        $this.NetworkErrors = @()
+        $sum = $this.Blame
+        $this.Blame = 0.0
         return $sum * $this.GetDerivative()
     }
 
     backPropagate() {
         $err = $this.GetError()
-        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) {
-            $this.InputNeurons[$i].AddError($err * $this.Weights[$i])
-            $this.Weights[$i] -= $this.InputNeurons[$i].Value * $err * $this.LearningRate
-        }
-        $this.Weights[$this.NumberOfInputs] -= $err * $this.LearningRate
+        $this.LearnFrom($this.InputNeurons, $err)
     }
 
     backPropagate([float[]]$NetworkInputs) {
         $err = $this.GetError()
-        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) {
-            $this.Weights[$i] -= $NetworkInputs[$i] * $err * $this.LearningRate
-        }
-        $this.Weights[$this.NumberOfInputs] -= $err * $this.LearningRate
+        $this.LearnFrom($NetworkInputs, $err)
     }
 }
 
@@ -345,7 +357,7 @@ class NeuralNetwork {
     }
 
     [float[]] GetOutput([float[]]$InputValues) {
-        $output = @()
+        $output = [float[]]::new($this.Network[-1].Count)
         for ($i = 0; $i -lt $this.Network.Count; $i++) {
             $layer = $this.Network[$i]
             if ($i -eq 0) {
@@ -356,7 +368,7 @@ class NeuralNetwork {
             }
             if ($i -eq $this.Network.Count - 1) {
                 if ($this.OutputActivationFunction -eq 'Softmax') { $this.ApplySoftmax($layer) }
-                foreach ($neuron in $layer) { $output += $neuron.Value }
+                for ($n = 0; $n -lt $layer.Count; $n++) { $output[$n] = $layer[$n].Value }
             }
         }
         return $output
@@ -364,7 +376,8 @@ class NeuralNetwork {
 
     # Turns the output layer into shares that add up to 1.
     hidden ApplySoftmax([Neuron[]]$layer) {
-        $max = ($layer.Value | Measure-Object -Maximum).Maximum
+        $max = $layer[0].Value
+        foreach ($neuron in $layer) { if ($neuron.Value -gt $max) { $max = $neuron.Value } }
         $sum = 0.0
         foreach ($neuron in $layer) { $neuron.Value = [math]::Exp($neuron.Value - $max); $sum += $neuron.Value }
         foreach ($neuron in $layer) { $neuron.Value /= $sum }

@@ -32,5 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Open every lesson
-        shell: pwsh
-        run: pwsh -NoProfile -STA -File ./app/Start-PSNeuron.ps1 -SmokeTest
+        # Starts in Windows PowerShell, like a double-click does, so finding PowerShell 7 is tested too.
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./app/Start-PSNeuron.ps1 -SmokeTest

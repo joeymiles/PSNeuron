@@ -13,7 +13,7 @@ $data = @{
     XOR    = New-PSNeuronDataset -Rows (Get-PSNeuronXorData) -InputCount 2
     Circle = New-PSNeuronDataset -Rows (Get-PSNeuronDotData) -InputCount 2
     Spiral = New-PSNeuronDataset -Rows (Get-PSNeuronDotData -Pattern Spiral) -InputCount 2
-    Sine   = New-PSNeuronDataset -Rows (Get-PSNeuronSineForecastData -Window 4 -Count 60) -InputCount 4
+    Sine   = New-PSNeuronDataset -Rows @(for ($i = 0; $i -lt 60; $i++) { , [float[]]@(0..4 | ForEach-Object { 0.5 + 0.5 * [math]::Sin(($i + $_) * 0.25) }) }) -InputCount 4
     Health = [PSNeuron.Dataset]::new($readings, $readings)
     Digits = $digits.Train.Slice(0, 500)
     Few    = $digits.Train.Slice(0, 60)
@@ -108,6 +108,15 @@ foreach ($set in @(@('Few', $data.Few, 200, 'Memorizing'), @('Digits', $digits.T
     $ok = $advice.State -eq $set[3]
     if (-not $ok) { $failed++ }
     '{0} {1} examples of digits: {2}. {3}' -f ($ok ? '  ok   ' : '  FAIL '), $set[1].Count, $advice.State, $advice.Text
+}
+# One epoch gives one loss, so there is nothing to compare it with yet.
+foreach ($epochs in 1, 2) {
+    $net = New-Net (New-Case XOR Sigmoid 0.5 @(1) 1) 1
+    $null = $net.TrainFor($data.XOR, $epochs, [double]::MaxValue)
+    $advice = Get-PSNeuronAdvice $net $data.XOR
+    $ok = $advice.State -eq 'Early' -and $advice.Text -notlike '*1 epochs*' -and ($advice.Text -like 'Loss went from*') -eq ($epochs -gt 1)
+    if (-not $ok) { $failed++ }
+    '{0} after {1}: {2}' -f ($ok ? '  ok   ' : '  FAIL '), $epochs, $advice.Text
 }
 if ($failed) { "`n$failed failed"; exit 1 }
 "`nThe advice holds up"

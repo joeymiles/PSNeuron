@@ -10,8 +10,8 @@
         'New-PSNeuronNetwork', 'New-PSNeuronDataset', 'Invoke-PSNeuronTraining', 'Get-PSNeuronPrediction',
         'Measure-PSNeuronNetwork', 'Export-PSNeuronNetwork', 'Import-PSNeuronNetwork',
         'ConvertTo-PSNeuronClassic', 'Copy-PSNeuronClassicWeight',
-        'Get-PSNeuronAlertData', 'Get-PSNeuronXorData', 'Get-PSNeuronSineForecastData', 'Get-PSNeuronDotData', 'Import-PSNeuronDigit',
-        'New-PSNeuronServerReading', 'Get-PSNeuronSurprise', 'New-PSNeuronForecaster', 'Get-PSNeuronForecast', 'Get-PSNeuronAdvice',
+        'Get-PSNeuronAlertData', 'Get-PSNeuronXorData', 'Get-PSNeuronDotData', 'Import-PSNeuronDigit',
+        'New-PSNeuronServerReading', 'Get-PSNeuronSurprise', 'New-PSNeuronTextLesson', 'Get-PSNeuronNextWord', 'ConvertTo-PSNeuronWordInput', 'Import-PSNeuronReport', 'Get-PSNeuronCause', 'Get-PSNeuronAdvice',
         'New-PSNeuronRace', 'Get-PSNeuronRaceResult'
     )
     CmdletsToExport   = @()
