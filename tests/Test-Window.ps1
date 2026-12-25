@@ -141,6 +141,15 @@ try {
         Update-Everything
         Confirm-That ($app.Net.Accuracy($app.Test) -eq 1) 'Reports of your own were not learned.'
     }
+    Check 'only the digit lesson offers its 1,500 pictures as a cure for memorizing' {
+        foreach ($each in 'Fault', 'Words', 'Digits') {
+            Open-Lesson $each
+            $null = Invoke-Training 1 1000
+            Show-Advice (@{ State = 'Memorizing'; Title = 'It is memorizing'; Text = 'Text'; Why = 'Why'; Try = @(); Mood = 'Slow' })
+            $offered = [bool]($guideButtons | Where-Object Text -eq 'Learn from 1,500')
+            Confirm-That ($offered -eq ($each -eq 'Digits')) "$each offers it: $offered"
+        }
+    }
     Check 'the next word lesson learns, writes, and is warned about training too long' {
         Open-Lesson Words
         $null = $app.Net.TrainFor($app.Data, 25, 20000)

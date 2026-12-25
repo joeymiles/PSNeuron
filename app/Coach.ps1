@@ -73,7 +73,7 @@ function Show-Advice($Advice) {
         if ($app.LessonName -eq 'Words') { $title, $text, $why, $edge = Get-WordAdvice $Advice $title $text $why $edge }
         $guide.Show('Coach', $title, $text, $why, $null, $false, $edge)
         foreach ($t in $Advice.Try) { $buttons += @{ Text = $t.Label; Click = { param($d) Invoke-Try $d }; Data = $t; Primary = $first }; $first = $false }
-        if ($Advice.State -eq 'Memorizing') { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
+        if ($Advice.State -eq 'Memorizing' -and $app.LessonName -eq 'Digits') { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
     }
     if ($Advice.State -eq 'New') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
     Set-GuideButtons $buttons

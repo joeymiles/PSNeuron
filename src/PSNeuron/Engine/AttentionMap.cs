@@ -5,6 +5,8 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace PSNeuron
@@ -124,14 +126,12 @@ namespace PSNeuron
             {
                 for (int h = 0; h < Heads; h++)
                 {
-                    Span<float> z = k.Z.AsSpan(c * Mixed + h * Feature, Feature);
-                    int at = (h * C + c) * P;
-                    for (int p = 0; p < P; p++) Add(z, k.V.AsSpan(p * Feature, Feature), look[at + p]);
+                    AddRows(k.Z.AsSpan(c * Mixed + h * Feature, Feature), k.V, look.AsSpan((h * C + c) * P, P));
                 }
                 cellExtra.AsSpan(c * Extra, Extra).CopyTo(k.Z.AsSpan(c * Mixed + Heads * Feature, Extra));
                 Span<float> hidden = k.H.AsSpan(c * Hidden, Hidden);
                 w[Out1Bias].AsSpan().CopyTo(hidden);
-                for (int i = 0; i < Mixed; i++) Add(hidden, w[Out1].AsSpan(i * Hidden, Hidden), k.Z[c * Mixed + i]);
+                AddRows(hidden, w[Out1], k.Z.AsSpan(c * Mixed, Mixed));
                 float y = w[Out2Bias][0];
                 for (int j = 0; j < Hidden; j++) { hidden[j] = MathF.Tanh(hidden[j]); y += hidden[j] * w[Out2][j]; }
                 k.Y[c] = 1 / (1 + MathF.Exp(-y));
@@ -169,11 +169,7 @@ namespace PSNeuron
                 {
                     ReadOnlySpan<float> part = dz.Slice(h * Feature, Feature);
                     int at = (h * C + c) * P;
-                    for (int p = 0; p < P; p++)
-                    {
-                        Add(k.DV.AsSpan(p * Feature, Feature), part, look[at + p]);
-                        k.DLook[at + p] += Dot(k.V.AsSpan(p * Feature, Feature), part);
-                    }
+                    Share(k.DV, k.DLook.AsSpan(at, P), k.V, look.AsSpan(at, P), part);
                 }
             }
             for (int p = 0; p < P; p++)
@@ -295,22 +291,65 @@ namespace PSNeuron
             return sum;
         }
 
+        // ---- vector helpers ------------------------------------------------
+        // These loops do nearly all the work, so they read memory without checking every step.
+        // The lengths are checked once, on the first lines.
+
+        static Vector<float> At(ref float from, int i) { return Unsafe.ReadUnaligned<Vector<float>>(ref Unsafe.As<float, byte>(ref Unsafe.Add(ref from, i))); }
+        static void Put(ref float to, int i, Vector<float> v) { Unsafe.WriteUnaligned(ref Unsafe.As<float, byte>(ref Unsafe.Add(ref to, i)), v); }
+
         static void Add(Span<float> y, ReadOnlySpan<float> x, float scale)
         {
+            if (x.Length < y.Length) throw new ArgumentException("Too few values to add.");
+            ref float a = ref MemoryMarshal.GetReference(y), b = ref MemoryMarshal.GetReference(x);
             int i = 0, width = Vector<float>.Count;
-            var s = new Vector<float>(scale);
-            for (; i <= y.Length - width; i += width) (new Vector<float>(y.Slice(i)) + new Vector<float>(x.Slice(i)) * s).CopyTo(y.Slice(i));
+            for (; i <= y.Length - width; i += width) Put(ref a, i, At(ref a, i) + At(ref b, i) * scale);
             for (; i < y.Length; i++) y[i] += scale * x[i];
         }
 
         static float Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
         {
+            if (b.Length < a.Length) throw new ArgumentException("Too few values to multiply.");
+            ref float x = ref MemoryMarshal.GetReference(a), y = ref MemoryMarshal.GetReference(b);
             int i = 0, width = Vector<float>.Count;
             var v = Vector<float>.Zero;
-            for (; i <= a.Length - width; i += width) v += new Vector<float>(a.Slice(i)) * new Vector<float>(b.Slice(i));
+            for (; i <= a.Length - width; i += width) v += At(ref x, i) * At(ref y, i);
             float sum = Vector.Dot(v, Vector<float>.One);
             for (; i < a.Length; i++) sum += a[i] * b[i];
             return sum;
+        }
+
+        /// <summary>Adds every row to y, each as often as its share says.</summary>
+        static void AddRows(Span<float> y, ReadOnlySpan<float> rows, ReadOnlySpan<float> shares)
+        {
+            if (rows.Length < shares.Length * y.Length) throw new ArgumentException("Too few rows.");
+            ref float a = ref MemoryMarshal.GetReference(y), b = ref MemoryMarshal.GetReference(rows), s = ref MemoryMarshal.GetReference(shares);
+            int i = 0, width = Vector<float>.Count;
+            for (; i <= y.Length - width; i += width)
+            {
+                Vector<float> sum = At(ref a, i);
+                for (int r = 0, at = i; r < shares.Length; r++, at += y.Length) sum += At(ref b, at) * Unsafe.Add(ref s, r);
+                Put(ref a, i, sum);
+            }
+            for (; i < y.Length; i++) for (int r = 0; r < shares.Length; r++) y[i] += rows[r * y.Length + i] * shares[r];
+        }
+
+        /// <summary>The way back through attention: each pixel gets its share of the blame, and so does each look.</summary>
+        static void Share(Span<float> blame, Span<float> lookBlame, ReadOnlySpan<float> said, ReadOnlySpan<float> shares, ReadOnlySpan<float> part)
+        {
+            int size = part.Length, width = Vector<float>.Count, i = 0;
+            if (blame.Length < shares.Length * size || said.Length < shares.Length * size || lookBlame.Length < shares.Length) throw new ArgumentException("Too few pixels.");
+            ref float d = ref MemoryMarshal.GetReference(blame), l = ref MemoryMarshal.GetReference(lookBlame), v = ref MemoryMarshal.GetReference(said), s = ref MemoryMarshal.GetReference(shares), g = ref MemoryMarshal.GetReference(part);
+            for (; i <= size - width; i += width)
+            {
+                Vector<float> mine = At(ref g, i);
+                for (int p = 0, at = i; p < shares.Length; p++, at += size)
+                {
+                    Put(ref d, at, At(ref d, at) + mine * Unsafe.Add(ref s, p));
+                    Unsafe.Add(ref l, p) += Vector.Dot(At(ref v, at), mine);
+                }
+            }
+            for (; i < size; i++) for (int p = 0; p < shares.Length; p++) { blame[p * size + i] += part[i] * shares[p]; lookBlame[p] += said[p * size + i] * part[i]; }
         }
     }
 }

@@ -36,14 +36,17 @@ namespace PSNeuron
         public double Hit(double dx, double dy)
         {
             double near = 0, far = double.PositiveInfinity;
-            foreach (var a in new[] { (dx, X, HalfX), (dy, Y, HalfY) })
-            {
-                if (Math.Abs(a.Item1) < 1e-9) { if (Math.Abs(a.Item2) > a.Item3) return double.PositiveInfinity; continue; }
-                double p = (a.Item2 - a.Item3) / a.Item1, q = (a.Item2 + a.Item3) / a.Item1;
-                near = Math.Max(near, Math.Min(p, q));
-                far = Math.Min(far, Math.Max(p, q));
-            }
-            return near <= far ? near : double.PositiveInfinity;
+            return Narrow(dx, X, HalfX, ref near, ref far) && Narrow(dy, Y, HalfY, ref near, ref far) && near <= far ? near : double.PositiveInfinity;
+        }
+
+        /// <summary>Keeps the part of the ray that is between two sides of the vehicle. False when it passes beside it.</summary>
+        static bool Narrow(double step, double middle, double half, ref double near, ref double far)
+        {
+            if (Math.Abs(step) < 1e-9) return Math.Abs(middle) <= half;
+            double p = (middle - half) / step, q = (middle + half) / step;
+            near = Math.Max(near, Math.Min(p, q));
+            far = Math.Min(far, Math.Max(p, q));
+            return true;
         }
     }
 
