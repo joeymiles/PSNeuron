@@ -190,12 +190,12 @@ function Set-Layout {
     $btnCourse.SetBounds($w - (Px 162), (Px 11), (Px 76), (Px 32))
     $side.SetBounds($w - $sideWidth, $top, $sideWidth, $h - $top)
     $main = $w - $sideWidth - $gap
-    $lossHeight = Px 214
+    $lossHeight = Px 232
     $upper = $h - $top - $lossHeight - $gap
     $netWidth = [int](($main - $gap) * 0.53)
     $network.SetBounds(0, $top, $netWidth, $upper)
     $stage.SetBounds($netWidth + $gap, $top, $main - $gap - $netWidth, $upper)
-    $lossWidth = [int]($main * 0.32)
+    $lossWidth = [int]($main * 0.27)
     $lossView.SetBounds(0, $top + $upper + $gap, $lossWidth, $lossHeight)
     $guide.SetBounds($lossWidth + $gap, $top + $upper + $gap, $main - $gap - $lossWidth, $lossHeight)
     Set-GuideLayout

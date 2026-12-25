@@ -143,7 +143,7 @@ $chapters = @(
                 Text  = 'This is called overfitting. A student who learns last year''s answers by heart has the same problem. That is why a network is always tested on examples it has never seen. The best cure is more examples, so that memorizing gets hard and finding the pattern gets easier.'
                 Task  = 'Press Use all 1,500 below the picture, then Train.'; SpotButton = 'Use all 1,500'
                 Done  = { $app.Data.Count -gt 1000 -and $app.Net.Epoch -ge 8 -and $app.Net.Accuracy($app.Test) -ge 0.88 }; Show = { Invoke-LessonButton 'Use all 1,500'; Start-Training }
-                After = { "The same network now reads $(Format-Share $app.Net.Accuracy($app.Test)) of the hidden pictures. Better data beat a better model." }
+                After = { "The same network now reads $(Format-Share $app.Net.Accuracy($app.Test)) of the hidden pictures. More examples did what more training could not." }
             }
             @{ Title = 'Try it with your own handwriting'
                 Setup = { if ($app.LessonName -ne 'Digits' -or $app.Data.Count -lt 1000 -or $app.Net.Epoch -lt 5) { Open-CourseLesson Digits @(24) 0.02 30; Set-DigitExamples 1500; Reset-Network; $null = $app.Net.TrainFor($app.Data, 30, 3000); Update-Everything } else { Stop-Training } }
