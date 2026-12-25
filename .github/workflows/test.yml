@@ -1,0 +1,33 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engines, commands and lessons
+        shell: pwsh
+        run: ./tests/Test-PSNeuron.ps1
+      - name: Example scripts
+        shell: pwsh
+        run: |
+          Get-ChildItem ./examples/*.ps1 | ForEach-Object { "== $($_.Name)"; & $_.FullName }
+
+  window:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open every lesson
+        shell: pwsh
+        run: pwsh -NoProfile -STA -File ./app/Start-PSNeuron.ps1 -SmokeTest

@@ -1,46 +1,69 @@
 # PSNeuron
 
-Educational feed-forward neural network in **PowerShell**, with a WinForms teaching GUI so you can see weights, activations, loss, and a slow-walk of inputs through the net.
+Watch a small neural network learn, then take it apart. PSNeuron is a teaching tool for **PowerShell**: a window where you can see every neuron and weight at work, a module you can use in your own scripts, and a readable engine that shows how it is all done.
 
-Built for learning — XOR and sine one-step forecast demos, live weight editing, multi-hidden topology, and plain-English tips.
+![PSNeuron spotting a runaway process in a set of server readings](docs/psneuron-gui.png)
 
-## Screenshot
+## Try it
 
-![PSNeuron educational GUI — XOR demo with live graph, loss strip, and teaching controls](docs/psneuron-gui.png)
-
-## Requirements
-
-- PowerShell 7+ (`pwsh`) — the module uses the ternary operator
-- Windows (WinForms GUI)
-
-## Quick start
+You need [PowerShell 7.4 or newer](https://learn.microsoft.com/powershell/scripting/install/installing-powershell). There is nothing else to install.
 
 ```powershell
 git clone https://github.com/joeymiles/PSNeuron.git
 cd PSNeuron
-pwsh -STA -File .\PSNeuron-GUI\Start-PSNeuronGUI.ps1
+pwsh -File ./app/Start-PSNeuron.ps1
 ```
 
-Smoke test (no window):
+The window needs Windows. The module and the example scripts also run on Linux and macOS.
+
+## Six lessons
+
+| Lesson | What you see |
+|--------|--------------|
+| **XOR** | Why a network needs a hidden layer |
+| **Decision map** | A border bending around dots you place yourself |
+| **Digits** | Draw a number and see if the network can read it |
+| **Server health** | A network that learns what normal looks like and notices when it changes |
+| **Disk forecast** | When a disk will be full, from the sample or your own CSV |
+| **Sine wave** | Guessing what comes next, one step at a time |
+
+In every lesson you can click a neuron to change its weights, add or remove neurons and layers, and walk one example through the network step by step.
+
+## Use it in a script
 
 ```powershell
-pwsh -STA -File .\PSNeuron-GUI\Start-PSNeuronGUI.ps1 -SmokeTest
+Import-Module ./src/PSNeuron/PSNeuron.psd1
+
+$data = New-PSNeuronDataset -Rows (Get-PSNeuronXorData) -InputCount 2
+$net  = New-PSNeuronNetwork -Inputs 2 -Hidden 4 -Outputs 1 -LearningRate 0.5
+
+Invoke-PSNeuronTraining $net $data -Epochs 5000
+Get-PSNeuronPrediction $net 0, 1        # close to 1
+
+Export-PSNeuronNetwork $net ./xor.json  # and Import-PSNeuronNetwork to load it again
 ```
 
-## Layout
+The [examples](examples) folder goes further:
 
-| Path | Purpose |
-|------|---------|
-| `PSNeuron.psm1` | Core `Neuron` / `NeuralNetwork` module |
-| `PSNeuron-GUI/` | Educational WinForms UI + adapter |
+```powershell
+./examples/Read-Digits.ps1
+./examples/Get-DiskForecast.ps1 -Path usage.csv -Column UsedGB -SizeGB 1000
+./examples/Find-UnusualRows.ps1 -Path metrics.csv -Column CPU, Memory, Requests
+./examples/Compare-Engines.ps1
+```
 
-## Features
+## Two engines, one set of answers
 
-- Start / Stop / Step epoch / Reset
-- Demo picker: XOR or sine forecast
-- Activation + learning-rate controls
-- Click nodes/edges, walk inputs, hover tips, loss strip
-- Add hidden neurons/layers with weight transplant
+- [The PowerShell engine](src/PSNeuron/Classic/NeuralNetwork.ps1) is written to be read. Each neuron is an object that makes a guess, takes its share of the blame and learns from it.
+- [The C# engine](src/PSNeuron/Engine/FastNetwork.cs) does the same arithmetic hundreds to thousands of times faster. PowerShell compiles it when the module loads.
+
+Tests check that both end up with the same weights. `Compare-Engines.ps1` shows the difference in speed on your computer.
+
+These networks are small and simple on purpose. They are for learning and light experiments, not a replacement for a full machine learning library. The server readings and the sample disk data are made up.
+
+## Credits
+
+The handwritten digits come from [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49) by E. Alpaydin and C. Kaynak, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## License
 
