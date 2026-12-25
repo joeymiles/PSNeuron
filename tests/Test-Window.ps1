@@ -1,0 +1,243 @@
+# Drives the real window without anyone watching. Started by: app/Start-PSNeuron.ps1 -SmokeTest
+$script:windowFailures = 0
+function Check([string]$Name, [scriptblock]$Body) {
+    try { & $Body; Write-Host "  ok    $Name" }
+    catch { $script:windowFailures++; Write-Host "  FAIL  $Name`n        $_ $($_.ScriptStackTrace)" }
+}
+function Confirm-That($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+function Invoke-Click($Button) { [Windows.Forms.Control].GetMethod('OnClick', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($Button, @(, [EventArgs]::Empty)) }
+function Test-Drawing($Control) {
+    # Fails if drawing throws, or if the picture is a single flat colour.
+    $picture = $Control.Snapshot()
+    try {
+        $seen = [Collections.Generic.HashSet[int]]::new()
+        for ($x = 0; $x -lt $picture.Width; $x += 5) { for ($y = 0; $y -lt $picture.Height; $y += 5) { $null = $seen.Add($picture.GetPixel($x, $y).ToArgb()) } }
+        $seen.Count -gt 3
+    }
+    finally { $picture.Dispose() }
+}
+function Invoke-Training-For([double]$Seconds) {
+    $sldSpeed.Value = 1e9
+    Start-Training
+    $end = $app.Clock.Elapsed.TotalSeconds + $Seconds
+    while ($app.Clock.Elapsed.TotalSeconds -lt $end) { Invoke-Frame }
+    Stop-Training
+}
+
+function Test-GuideFits([string]$Name) {
+    $g = $guide.CreateGraphics()
+    # Reported right away and counted, so that one long text doesn't hide the others.
+    try {
+        if ($guide.TextHeight($g) -gt $guide.TextRoom) {
+            $script:windowFailures++
+            Write-Host "  FAIL  the text of $Name needs $([int]$guide.TextHeight($g)) pixels and has $($guide.TextRoom)"
+        }
+    }
+    finally { $g.Dispose() }
+    $right = ($guideButtons | ForEach-Object Right | Measure-Object -Maximum).Maximum
+    Confirm-That ($right -le $guide.Width) "The buttons of $Name do not fit."
+}
+function Complete-Race([string]$By) {
+    # The comparison without opening its window, which would wait for someone to close it.
+    New-CompareWindow
+    Start-Race $By
+    $end = $app.Clock.Elapsed.TotalSeconds + 40
+    while ($compare.Race -and -not $compare.Finished -and $app.Clock.Elapsed.TotalSeconds -lt $end) { Update-Race }
+}
+
+$form.Opacity = 0
+$form.ShowInTaskbar = $false
+$form.Show()
+try {
+    foreach ($key in $lessons.Keys) {
+        Check "$key opens, trains and draws" {
+            Open-Lesson $key
+            $before = $app.Net.Loss($app.Data)
+            Invoke-Training-For 3
+            $after = $app.Net.Loss($app.Data)
+            Confirm-That ($after -lt $before * 0.8) "Loss went from $before to $after"
+            foreach ($c in $network, $lossView, $view[$app.Lesson.View], $weightList, $note, $header) { Confirm-That (Test-Drawing $c) "$($c.GetType().Name) is blank" }
+        }
+    }
+    Check 'the digit lesson reads a drawn 7 and scores well' {
+        Open-Lesson Digits
+        Invoke-Training-For 3
+        Confirm-That ($app.Net.Accuracy($app.Test) -gt 0.87) "Accuracy $($app.Net.Accuracy($app.Test))"
+        $press = [Reflection.BindingFlags]'NonPublic,Instance'
+        $d = $view.Digits
+        $side = [math]::Min($d.Width - (Px 32), $d.Height - (Px 238)); $left = ($d.Width - $side) / 2; $top = Px 38
+        $points = @((0.25, 0.15), (0.5, 0.14), (0.78, 0.13), (0.68, 0.35), (0.58, 0.55), (0.48, 0.75), (0.4, 0.92))
+        for ($i = 0; $i -lt $points.Count; $i++) {
+            $e = [Windows.Forms.MouseEventArgs]::new('Left', 1, [int]($left + $side * $points[$i][0]), [int]($top + $side * $points[$i][1]), 0)
+            [PSNeuron.Ui.DigitView].GetMethod($(if ($i) { 'OnMouseMove' } else { 'OnMouseDown' }), $press).Invoke($d, @(, $e))
+        }
+        Confirm-That ([PSNeuron.FastNetwork]::Largest($app.Values[-1]) -eq 7) "Read it as $([PSNeuron.FastNetwork]::Largest($app.Values[-1]))"
+        Invoke-LessonButton Clear
+        Confirm-That (-not $d.HasDrawing) 'Clear left the drawing.'
+    }
+    Check 'server faults turn the verdict to unusual' {
+        Open-Lesson Health
+        Invoke-Training-For 6
+        $odd = foreach ($fault in 'Healthy', 'Runaway process', 'Slow replies') {
+            $count = 0
+            foreach ($i in 1..20) { Invoke-LessonButton $fault; if ((Get-PSNeuronSurprise $app.Net $app.Reading) -gt $app.HealthLimit) { $count++ } }
+            $count
+        }
+        Confirm-That ($app.HealthLimit -gt 0 -and $odd[0] -le 3 -and $odd[1] -ge 17 -and $odd[2] -ge 17) "Flagged $($odd -join ', ') of 20 each"
+    }
+    Check 'the disk forecast gives a date' {
+        Open-Lesson Disk
+        Invoke-Training-For 3
+        Confirm-That ($view.Series.Hint -match 'full in about \d+ days') $view.Series.Hint
+    }
+    Check 'a CSV of your own can be loaded' {
+        $file = [IO.Path]::GetTempFileName()
+        try {
+            'Day,Free,Note' | Set-Content $file
+            1..60 | ForEach-Object { "$_,$(500 - 3 * $_ - $_ % 7),fine" } | Add-Content $file
+            $series = Import-DiskCsv $file
+            Confirm-That ($series.Count -eq 60 -and $series[0] -eq 496) 'Read the wrong column.'
+        }
+        finally { Remove-Item $file }
+    }
+    Check 'neurons and layers can be added and removed' {
+        Open-Lesson XOR
+        $answers = foreach ($x in $app.Data.Inputs) { $app.Net.Predict($x)[0] }
+        Invoke-Click $layerRows[0].More
+        $i = 0
+        foreach ($x in $app.Data.Inputs) { Confirm-That ([math]::Abs($app.Net.Predict($x)[0] - $answers[$i++]) -lt 1e-6) 'Adding a neuron changed the answers.' }
+        Invoke-Click $btnAddLayer; Invoke-Click $btnAddLayer
+        Confirm-That (($app.Net.GetSizes() -join ',') -eq '2,5,4,4,1') ($app.Net.GetSizes() -join ',')
+        Confirm-That (-not $btnAddLayer.Enabled) 'A fourth layer was offered.'
+        1..3 | ForEach-Object { Invoke-Click $btnDropLayer }
+        Confirm-That (($app.Net.GetSizes() -join ',') -eq '2,1') ($app.Net.GetSizes() -join ',')
+        Invoke-Step
+        Confirm-That (Test-Drawing $network) 'The smallest network did not draw.'
+    }
+    Check 'editing a weight updates the answer and the loss at once' {
+        Open-Lesson XOR
+        $value = $app.Values[1][0]; $text = $lblStats.Text
+        $weightList.SetWeights(@('a', 'b', 'bias'), $app.Net.GetNeuronWeights(0, 0))
+        [PSNeuron.Ui.WeightList].GetMethod('Change', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($weightList, @(2, 6.5))
+        Confirm-That ([math]::Abs($app.Net.GetWeight(0, 0, 2) - 6.5) -lt 1e-5) "Weight is $($app.Net.GetWeight(0, 0, 2))"
+        Confirm-That ($app.Values[1][0] -ne $value -and $lblStats.Text -ne $text) 'The screen kept the old numbers.'
+    }
+    Check 'the PowerShell engine trains from the window' {
+        Open-Lesson XOR
+        $cmbEngine.SelectedIndex = 1
+        Invoke-Training-For 1
+        Confirm-That ($app.Net.Epoch -gt 5) "Only $($app.Net.Epoch) epochs"
+        $cmbEngine.SelectedIndex = 0
+    }
+    Check 'walking through follows a guess to the end' {
+        foreach ($each in 'XOR', 'Digits') {
+            Open-Lesson $each
+            Start-Walk
+            $steps = $app.Walk.Count
+            for ($i = 0; $i -lt $steps; $i++) { $null = $network.Snapshot().Dispose(); Step-Walk }
+            Confirm-That ($steps -gt 10 -and -not $app.Walk) "$steps steps"
+        }
+    }
+    Check 'pointing at a neuron and a connection explains them' {
+        Open-Lesson XOR
+        $p = $network.PlaceOf(1, 2)
+        Confirm-That (($network.Find($p.X, $p.Y) -join ',') -eq '1,2,-1') 'Missed the neuron.'
+        $a = $network.PlaceOf(0, 0); $b = $network.PlaceOf(1, 0)
+        $hit = $network.Find([int](($a.X + $b.X) / 2), [int](($a.Y + $b.Y) / 2))
+        Confirm-That (($hit -join ',') -eq '1,0,0') "Hit $($hit -join ',')"
+        Confirm-That ((Get-WeightNote 1 0 0) -and (Get-WeightNote 1 0 2) -like 'Bias*' -and (Get-NeuronNote 2 0)) 'An explanation is empty.'
+    }
+    Check 'an empty map can be drawn on and trained' {
+        Open-Lesson Dots
+        Invoke-LessonButton Clear
+        Start-Training
+        Confirm-That (-not $app.Running) 'Training started with no data.'
+        foreach ($d in (0.2, 0.2, 1), (0.8, 0.8, 0), (0.2, 0.3, 1), (0.7, 0.8, 0)) {
+            $app.Dots.Add([float[]]$d); $app.Data = New-PSNeuronDataset -Rows $app.Dots.ToArray() -InputCount 2
+        }
+        Invoke-Training-For 1
+        Confirm-That ($app.Net.Accuracy($app.Data) -eq 1) 'Could not separate four dots.'
+    }
+    Check 'a runaway learning rate is caught and explained' {
+        Open-Lesson Sine
+        Set-Rate 5
+        Invoke-Training-For 1
+        Confirm-That (-not [double]::IsNaN($app.Net.Loss($app.Data))) 'The network was left broken.'
+        Set-Rate 5; Start-Training
+        foreach ($i in 1..30) { if ($app.Running) { Invoke-Frame } }
+        Confirm-That ($app.Advice.State -eq 'BlewUp') "The coach said: $($app.Advice.Title)"
+    }
+    Check 'the coach spots a missing hidden layer, and its button fixes it' {
+        Open-Lesson Dots
+        $app.Hidden = @(); Reset-Network
+        Invoke-Training-For 2
+        Confirm-That ($app.Advice.State -eq 'NoHidden' -and $guide.Heading -eq $app.Advice.Title) "The coach said: $($guide.Heading)"
+        Test-GuideFits 'NoHidden'
+        Invoke-Click $guideButtons[0]
+        Confirm-That ($app.Running -and $app.Hidden.Count -eq 1) 'The button did nothing.'
+        Invoke-Training-For 3
+        Confirm-That ($app.Advice.Mood -eq 'Good') "Then the coach said: $($guide.Heading)"
+    }
+    Check 'every lesson introduction fits' {
+        foreach ($key in $lessons.Keys) { Open-Lesson $key; Test-GuideFits $key }
+    }
+    Check 'everything still fits in the smallest window' {
+        $size = $form.Size
+        $form.Size = $form.MinimumSize
+        try {
+            foreach ($key in $lessons.Keys) { Open-Lesson $key; Test-GuideFits "$key, small" }
+            for ($c = 0; $c -lt $chapters.Count; $c++) {
+                for ($s = 0; $s -lt $chapters[$c].Steps.Count; $s++) {
+                    Start-Course $c $s
+                    Test-GuideFits "chapter $($c + 1), step $($s + 1), small"
+                    if (-not (Get-CourseStep).Task) { continue }
+                    $app.Course.Done = $true
+                    Update-CourseText
+                    Test-GuideFits "chapter $($c + 1), step $($s + 1), small and done"
+                }
+            }
+            Confirm-That ($btnCourse.Left -gt $tabs['Sine'].Right) 'The tabs run into the Course button.'
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'small'; Stop-Course; Open-Lesson Digits; Save-Step 'small digits' }
+        }
+        finally { Stop-Course; $form.Size = $size }
+    }
+    Check 'every step of the course can be done, and its text fits' {
+        Start-Course
+        $count = ($chapters | ForEach-Object { $_.Steps.Count } | Measure-Object -Sum).Sum
+        for ($n = 1; $n -le $count; $n++) {
+            $step = Get-CourseStep
+            $name = "chapter $($app.Course.Chapter + 1), step $($app.Course.Step + 1)"
+            Test-GuideFits $name
+            if ($step.Task) {
+                foreach ($i in 1..5) { Invoke-Frame }
+                Confirm-That (-not $app.Course.Done) "$name was done before it started."
+                if ($step.Spot -or $step.SpotButton) { Confirm-That $app.Spot "$name points at nothing." }
+                if ($step.Compare) { Complete-Race Activation } else { & $step.Show }
+                $end = $app.Clock.Elapsed.TotalSeconds + 25
+                while (-not $app.Course.Done -and $app.Clock.Elapsed.TotalSeconds -lt $end) {
+                    # Training at full speed saves time here. The learner sees it slower.
+                    if ($app.Running) { $sldSpeed.Value = 1e9 }
+                    Invoke-Frame
+                }
+                Confirm-That $app.Course.Done "$name could not be finished: $($step.Title)"
+                Test-GuideFits "$name, when done"
+            }
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step $name }
+            Move-Course 1
+        }
+        Confirm-That (-not $app.Course) 'The course did not end.'
+    }
+    Check 'the comparison finishes and tells a story for every setting' {
+        foreach ($key in 'Dots', 'Digits', 'Health') {
+            Open-Lesson $key
+            foreach ($by in 'Activation', 'LearningRate', 'Size') {
+                Complete-Race $by
+                Confirm-That ($compare.Finished -and $compare.Results.Count -ge 3 -and $compare.Text.Note -match 'Why:') "$key $by did not finish."
+                Confirm-That (Test-Drawing $compare.View) "$key $by drew nothing."
+                if (Get-Command Save-Race -ErrorAction Ignore) { Save-Race "$key $by" }
+            }
+        }
+    }
+}
+finally { $form.Close() }
+if ($script:windowFailures) { Write-Host "`n$($script:windowFailures) failed" } else { Write-Host "`nThe window passed" }

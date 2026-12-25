@@ -1,8 +1,22 @@
-# This small neural network is a plain feed-forward MLP.
-# It can make one-step-ahead forecasts from a fixed window of recent values if you
-# feed the last N samples as inputs and train the single output to predict the next value.
-# Educational surface: public getters/setters for weights, bias, activations, layout, LR;
-# activation is chosen at construction (not hardcoded); loss history for charting.
+# The readable engine: a plain feed-forward network, one small PowerShell class per idea.
+#
+#   Neuron        - holds weights, makes a guess, and learns from its share of the blame
+#   NeuralNetwork - lines neurons up in layers and runs the training loop
+#
+# Engine/FastNetwork.cs does the same arithmetic in C#. The tests check that the two agree.
+
+function Get-PSNeuronActivationName {
+    param([string]$Name, [switch]$Output)
+    switch ("$Name".Trim()) {
+        'sigmoid' { return 'Sigmoid' }
+        'relu' { return 'ReLU' }
+        'tanh' { return 'tanh' }
+        'linear' { if ($Output) { return 'Linear' } }
+        'softmax' { if ($Output) { return 'Softmax' } }
+    }
+    $allowed = $Output ? 'Sigmoid, ReLU, tanh, Linear or Softmax' : 'Sigmoid, ReLU or tanh'
+    throw "Unsupported activation function: $Name (use $allowed)"
+}
 
 class Neuron {
     [int]     hidden $NumberOfInputs
@@ -38,7 +52,6 @@ class Neuron {
         }
     }
 
-    # --- teaching / GUI surface ---
     [float[]] GetWeights() { return [float[]]@($this.Weights) }
 
     SetWeights([float[]]$NewWeights) {
@@ -73,15 +86,7 @@ class Neuron {
     [string] GetActivationFunction() { return $this.ActivationFunction }
 
     SetActivationFunction([string]$Name) {
-        $n = "Sigmoid"
-        if (-not [string]::IsNullOrWhiteSpace($Name)) {
-            $t = $Name.Trim().ToLower()
-            if ($t -eq "sigmoid") { $n = "Sigmoid" }
-            elseif ($t -eq "relu") { $n = "ReLU" }
-            elseif ($t -eq "tanh") { $n = "tanh" }
-            else { throw "Unsupported activation function: $Name (use Sigmoid, ReLU, tanh)" }
-        }
-        $this.ActivationFunction = $n
+        $this.ActivationFunction = Get-PSNeuronActivationName $Name -Output
     }
 
     [float] GetLearningRate() { return $this.LearningRate }
@@ -95,6 +100,8 @@ class Neuron {
             "Sigmoid" { return [float](1.0 / (1.0 + [math]::Exp(-$z))) }
             "ReLU" { return [float]([math]::Max(0.0, $z)) }
             "tanh" { return [float]([math]::Tanh($z)) }
+            # Softmax needs the whole layer, so NeuralNetwork.GetOutput finishes that one.
+            { $_ -in "Linear", "Softmax" } { return $z }
             default {
                 throw "Unsupported activation function: $($this.ActivationFunction)"
             }
@@ -130,6 +137,7 @@ class Neuron {
             "Sigmoid" { return $this.Value * (1.0 - $this.Value) }
             "ReLU" { return ($this.LastZ -gt 0.0) ? 1.0 : 0.0 }
             "tanh" { return 1.0 - ($this.Value * $this.Value) }
+            { $_ -in "Linear", "Softmax" } { return 1.0 }
             default {
                 throw "Unsupported activation function: $($this.ActivationFunction)"
             }
@@ -139,6 +147,15 @@ class Neuron {
 
     [float] GetError([float]$target) {
         return ($this.Value - $target) * $this.GetDerivative()
+    }
+
+    # Output neuron of a network with no hidden layer: learns straight from the inputs.
+    backPropagate([float]$target, [float[]]$NetworkInputs) {
+        $err = $this.GetError($target)
+        for ($i = 0; $i -lt $this.NumberOfInputs; $i++) {
+            $this.Weights[$i] -= $NetworkInputs[$i] * $err * $this.LearningRate
+        }
+        $this.Weights[$this.NumberOfInputs] -= $err * $this.LearningRate
     }
 
     backPropagate([float]$target) {
@@ -176,24 +193,14 @@ class Neuron {
     }
 }
 
-function Get-PSNeuronNormalizedActivation {
-    param([string]$Name)
-    if ([string]::IsNullOrWhiteSpace($Name)) { return "Sigmoid" }
-    switch -Regex ($Name.Trim()) {
-        '^(?i)sigmoid$' { return "Sigmoid" }
-        '^(?i)relu$'    { return "ReLU" }
-        '^(?i)tanh$'    { return "tanh" }
-        default { throw "Unsupported activation function: $Name (use Sigmoid, ReLU, tanh)" }
-    }
-}
-
 class NeuralNetwork {
     [Neuron[][]] hidden $Network
     [int]        hidden $InputFeatureCount
     [float]      hidden $LearningRate
     [string]     hidden $ActivationFunction
+    [string]     hidden $OutputActivationFunction
     [int[]]      hidden $Layout
-    # Loss per completed epoch (MSE on last validation/train set passed to step helpers)
+    # One loss value per finished epoch
     [System.Collections.Generic.List[float]] $LossHistory
 
     NeuralNetwork (
@@ -201,7 +208,7 @@ class NeuralNetwork {
         [float]$LearningRate,
         [int] $InputFeatureCount
     ) {
-        $this.InitNetwork($NetworkLayout, $LearningRate, $InputFeatureCount, "Sigmoid")
+        $this.InitNetwork($NetworkLayout, $LearningRate, $InputFeatureCount, "Sigmoid", "Sigmoid")
     }
 
     NeuralNetwork (
@@ -210,45 +217,51 @@ class NeuralNetwork {
         [int] $InputFeatureCount,
         [string]$ActivationFunction
     ) {
-        $this.InitNetwork($NetworkLayout, $LearningRate, $InputFeatureCount, $ActivationFunction)
+        $this.InitNetwork($NetworkLayout, $LearningRate, $InputFeatureCount, $ActivationFunction, $ActivationFunction)
+    }
+
+    NeuralNetwork (
+        [int[]]$NetworkLayout,
+        [float]$LearningRate,
+        [int] $InputFeatureCount,
+        [string]$ActivationFunction,
+        [string]$OutputActivationFunction
+    ) {
+        $this.InitNetwork($NetworkLayout, $LearningRate, $InputFeatureCount, $ActivationFunction, $OutputActivationFunction)
     }
 
     hidden InitNetwork(
         [int[]]$NetworkLayout,
         [float]$LearningRate,
         [int]$InputFeatureCount,
-        [string]$ActivationFunction
+        [string]$ActivationFunction,
+        [string]$OutputActivationFunction
     ) {
-        $act = "Sigmoid"
-        if (-not [string]::IsNullOrWhiteSpace($ActivationFunction)) {
-            $t = $ActivationFunction.Trim().ToLower()
-            if ($t -eq "sigmoid") { $act = "Sigmoid" }
-            elseif ($t -eq "relu") { $act = "ReLU" }
-            elseif ($t -eq "tanh") { $act = "tanh" }
-            else { throw "Unsupported activation function: $ActivationFunction (use Sigmoid, ReLU, tanh)" }
-        }
+        $act = Get-PSNeuronActivationName $ActivationFunction
+        $outAct = Get-PSNeuronActivationName $OutputActivationFunction -Output
         $this.Network = @()
         $this.InputFeatureCount = $InputFeatureCount
         $this.LearningRate = [float]$LearningRate
         $this.ActivationFunction = $act
+        $this.OutputActivationFunction = $outAct
         $this.Layout = [int[]]@($NetworkLayout)
         $this.LossHistory = [System.Collections.Generic.List[float]]::new()
 
         for ($i = 0; $i -lt $NetworkLayout.Count; $i++) {
             $layer = @()
+            $layerAct = ($i -eq $NetworkLayout.Count - 1) ? $outAct : $act
             for ($n = 0; $n -lt $NetworkLayout[$i]; $n++) {
                 if ($i -eq 0) {
-                    $layer += [Neuron]::new([Neuron[]]@(), $this.InputFeatureCount, [float]$LearningRate, $act)
+                    $layer += [Neuron]::new([Neuron[]]@(), $this.InputFeatureCount, [float]$LearningRate, $layerAct)
                 }
                 else {
-                    $layer += [Neuron]::new([Neuron[]]$this.Network[$i - 1], $NetworkLayout[$i - 1], [float]$LearningRate, $act)
+                    $layer += [Neuron]::new([Neuron[]]$this.Network[$i - 1], $NetworkLayout[$i - 1], [float]$LearningRate, $layerAct)
                 }
             }
             $this.Network += , $layer
         }
     }
 
-    # --- teaching / GUI surface ---
     [Neuron[][]] GetNetwork() { return $this.Network }
 
     [int[]] GetLayout() { return [int[]]@($this.Layout) }
@@ -268,21 +281,19 @@ class NeuralNetwork {
 
     [string] GetActivationFunction() { return $this.ActivationFunction }
 
+    # Changes the hidden layers. The output layer keeps its own function.
     SetActivationFunction([string]$Name) {
-        $act = "Sigmoid"
-        if (-not [string]::IsNullOrWhiteSpace($Name)) {
-            $t = $Name.Trim().ToLower()
-            if ($t -eq "sigmoid") { $act = "Sigmoid" }
-            elseif ($t -eq "relu") { $act = "ReLU" }
-            elseif ($t -eq "tanh") { $act = "tanh" }
-            else { throw "Unsupported activation function: $Name (use Sigmoid, ReLU, tanh)" }
+        $this.ActivationFunction = Get-PSNeuronActivationName $Name
+        for ($i = 0; $i -lt $this.Network.Count - 1; $i++) {
+            foreach ($neuron in $this.Network[$i]) { $neuron.SetActivationFunction($this.ActivationFunction) }
         }
-        $this.ActivationFunction = $act
-        foreach ($layer in $this.Network) {
-            foreach ($neuron in $layer) {
-                $neuron.SetActivationFunction($act)
-            }
-        }
+    }
+
+    [string] GetOutputActivationFunction() { return $this.OutputActivationFunction }
+
+    SetOutputActivationFunction([string]$Name) {
+        $this.OutputActivationFunction = Get-PSNeuronActivationName $Name -Output
+        foreach ($neuron in $this.Network[-1]) { $neuron.SetActivationFunction($this.OutputActivationFunction) }
     }
 
     [float[]] GetActivations([int]$LayerIndex) {
@@ -344,30 +355,48 @@ class NeuralNetwork {
                 foreach ($neuron in $layer) { $null = $neuron.GetOutput() }
             }
             if ($i -eq $this.Network.Count - 1) {
+                if ($this.OutputActivationFunction -eq 'Softmax') { $this.ApplySoftmax($layer) }
                 foreach ($neuron in $layer) { $output += $neuron.Value }
             }
         }
         return $output
     }
 
+    # Turns the output layer into shares that add up to 1.
+    hidden ApplySoftmax([Neuron[]]$layer) {
+        $max = ($layer.Value | Measure-Object -Maximum).Maximum
+        $sum = 0.0
+        foreach ($neuron in $layer) { $neuron.Value = [math]::Exp($neuron.Value - $max); $sum += $neuron.Value }
+        foreach ($neuron in $layer) { $neuron.Value /= $sum }
+    }
+
+    # Rows are inputs followed by targets.
+    hidden [float[]] InputsOf([float[]]$row) { return $row[0..($this.InputFeatureCount - 1)] }
+    hidden [float[]] TargetsOf([float[]]$row) { return $row[$this.InputFeatureCount..($row.Count - 1)] }
+
     [float] CalculateLoss ([float[][]]$ValidationData) {
         $totalLoss = 0.0
         foreach ($row in $ValidationData) {
-            $inputData = $row | Select-Object -First $this.InputFeatureCount
-            $outputData = $row | Select-Object -Skip  $this.InputFeatureCount
-            $null = $this.GetOutput($inputData)
-            $totalLoss += $this.CalculateSampleLoss($outputData)
+            $null = $this.GetOutput($this.InputsOf($row))
+            $totalLoss += $this.CalculateSampleLoss($this.TargetsOf($row))
         }
         return $totalLoss / [math]::Max(1, $ValidationData.Count)
     }
 
+    # Mean squared error, or cross-entropy when the output is Softmax.
     [float] CalculateSampleLoss ([float[]]$targetValues) {
         $outputLayer = $this.Network[-1]
         $loss = 0.0
-        for ($j = 0; $j -lt $outputLayer.Count; $j++) {
-            $loss += 0.5 * [math]::Pow($outputLayer[$j].Value - $targetValues[$j], 2)
+        if ($this.OutputActivationFunction -eq 'Softmax') {
+            for ($j = 0; $j -lt $outputLayer.Count; $j++) {
+                $loss -= $targetValues[$j] * [math]::Log([math]::Max(1e-12, $outputLayer[$j].Value))
+            }
+            return $loss
         }
-        return $loss
+        for ($j = 0; $j -lt $outputLayer.Count; $j++) {
+            $loss += [math]::Pow($outputLayer[$j].Value - $targetValues[$j], 2)
+        }
+        return $loss / $outputLayer.Count
     }
 
     [array[]] CloneWeights() {
@@ -393,7 +422,10 @@ class NeuralNetwork {
         for ($i = $this.Network.Count - 1; $i -ge 0; $i--) {
             $layer = $this.Network[$i]
             for ($n = 0; $n -lt $layer.Count; $n++) {
-                if ($i -eq $this.Network.Count - 1) {
+                if ($this.Network.Count -eq 1) {
+                    $layer[$n].backPropagate($TargetValues[$n], $InputValues)
+                }
+                elseif ($i -eq $this.Network.Count - 1) {
                     $layer[$n].backPropagate($TargetValues[$n])
                 }
                 elseif ($i -eq 0) {
@@ -406,7 +438,7 @@ class NeuralNetwork {
         }
     }
 
-    # Clearer alias — same as TrainNeuron (keeps Adapter / existing callers working)
+    # The same thing under a clearer name
     TrainSample ([float[]]$InputValues, [float[]]$TargetValues) {
         $this.TrainNeuron($InputValues, $TargetValues)
     }
@@ -415,9 +447,7 @@ class NeuralNetwork {
     [float] TrainEpoch ([float[][]]$TrainingData, [float[][]]$LossData) {
         $TrainingSet = $TrainingData | Sort-Object { Get-Random }
         foreach ($row in $TrainingSet) {
-            $InputData = $row | Select-Object -First $this.InputFeatureCount
-            $OutputData = $row | Select-Object -Skip  $this.InputFeatureCount
-            $this.TrainNeuron($InputData, $OutputData)
+            $this.TrainNeuron($this.InputsOf($row), $this.TargetsOf($row))
         }
         $eval = if ($null -ne $LossData -and $LossData.Count -gt 0) { $LossData } else { $TrainingData }
         $loss = $this.CalculateLoss($eval)
@@ -439,9 +469,7 @@ class NeuralNetwork {
             $TrainingSet = $TrainingData | Sort-Object { Get-Random }
 
             foreach ($row in $TrainingSet) {
-                $InputData = $row | Select-Object -First $this.InputFeatureCount
-                $OutputData = $row | Select-Object -Skip  $this.InputFeatureCount
-                $this.TrainNeuron($InputData, $OutputData)
+                $this.TrainNeuron($this.InputsOf($row), $this.TargetsOf($row))
             }
 
             # Validation / early stopping
@@ -457,66 +485,11 @@ class NeuralNetwork {
             }
 
             if ($noImprovement -ge $EarlyStoppingThreshold) {
-                Write-Host "Early stopping: No improvement for $EarlyStoppingThreshold epochs (epoch $i)."
-                $this.RestoreWeights($bestWeights)
+                Write-Verbose "Stopped early at epoch ${i}: no improvement for $EarlyStoppingThreshold epochs."
                 break
             }
         }
+        # Keep the best weights seen, whether training stopped early or ran out of epochs.
+        $this.RestoreWeights($bestWeights)
     }
 }
-
-# --- Demo data helpers (XOR + sine one-step forecast) ---
-
-function Get-PSNeuronXorData {
-    <#
-    .SYNOPSIS
-      Classic 2-input XOR rows: [x0, x1, target]
-    #>
-    , @([float]0, [float]0, [float]0)
-    , @([float]0, [float]1, [float]1)
-    , @([float]1, [float]0, [float]1)
-    , @([float]1, [float]1, [float]0)
-}
-
-function Get-PSNeuronSineForecastData {
-    <#
-    .SYNOPSIS
-      One-step-ahead sine forecast rows from a fixed window.
-    .DESCRIPTION
-      Builds sliding windows over sin(t). Each row is [x0..x{Window-1}, next].
-      Values are mapped to ~[0,1] so Sigmoid outputs are a natural fit; with tanh
-      you may prefer centering, but the GUI demos stay in [0,1] for simplicity.
-    .PARAMETER Window
-      Number of past samples used as inputs (default 4).
-    .PARAMETER Count
-      Number of training rows to emit (default 48).
-    .PARAMETER Step
-      Angle step in radians between samples (default 0.25).
-    #>
-    param(
-        [int]$Window = 4,
-        [int]$Count = 48,
-        [double]$Step = 0.25
-    )
-    if ($Window -lt 1) { throw "Window must be >= 1" }
-    if ($Count -lt 1) { throw "Count must be >= 1" }
-    $need = $Window + $Count
-    $series = [float[]]::new($need)
-    for ($i = 0; $i -lt $need; $i++) {
-        # Map sin from [-1,1] -> [0,1]
-        $series[$i] = [float](0.5 + 0.5 * [math]::Sin($i * $Step))
-    }
-    for ($r = 0; $r -lt $Count; $r++) {
-        $row = [float[]]::new($Window + 1)
-        for ($w = 0; $w -lt $Window; $w++) {
-            $row[$w] = $series[$r + $w]
-        }
-        $row[$Window] = $series[$r + $Window]
-        Write-Output -NoEnumerate $row
-    }
-}
-
-Export-ModuleMember -Function @(
-    'Get-PSNeuronXorData',
-    'Get-PSNeuronSineForecastData'
-)
