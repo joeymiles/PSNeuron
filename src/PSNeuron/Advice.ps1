@@ -65,15 +65,15 @@ function Get-PSNeuronAdvice {
         return & $say 'BlewUp' 'The numbers blew up' 'The weights grew until they were too big to calculate with.' 'Each nudge was so large that it made the next mistake bigger, and so did the one after that.' @{ Label = "Lower the learning rate to $lower"; LearningRate = $lower; Fresh = $true }
     }
     if ($epochs -lt 12 -and $Data.Count -lt 1000) {
-        return & $say 'Early' 'It has just started' "Loss went from $(Format-Short $c.First) to $(Format-Short $c.Now) in $epochs epochs. $score" 'A few epochs are too few to judge by. Keep going and watch the red line.' @() 'Plain'
+        return & $say 'Early' 'It has just started' "$(if ($epochs -eq 1) { "After one epoch, the loss is $(Format-Short $c.Now)." } else { "Loss went from $(Format-Short $c.First) after the first epoch to $(Format-Short $c.Now) after $epochs." }) $score" 'A few epochs are too few to judge by. Keep going and watch the red line.' @() 'Plain'
     }
 
     if ($learned -lt 0.9) {
         if ($c.HiddenNeurons -and $c.Silent -eq $c.HiddenNeurons) {
-            return & $say 'AllSilent' 'Every hidden neuron has gone silent' "All $($c.HiddenNeurons) hidden neurons say 0, whatever you show them. $score" 'ReLU says 0 for any sum below zero, and it is flat there, so training gets no hint which way to move. Big steps can push every neuron into that zone, and they can''t climb out.' @($useLower, $useTanh | ForEach-Object { $_.Fresh = $true; $_ })
+            return & $say 'AllSilent' 'Every hidden neuron has gone silent' "$(if ($c.HiddenNeurons -eq 1) { 'The only hidden neuron says 0, whatever you show it.' } else { "All $($c.HiddenNeurons) hidden neurons say 0, whatever you show them." }) $score" 'ReLU says 0 for any sum below zero, and it is flat there, so training gets no hint which way to move. Big steps can push every neuron into that zone, and they can''t climb out.' @($useLower, $useTanh | ForEach-Object { $_.Fresh = $true; $_ })
         }
         if ($c.HiddenNeurons -and $c.Stuck -ge 0.4 * $c.HiddenNeurons -and $gain -lt 0.1) {
-            return & $say 'Stuck' 'Many neurons are pushed to their limit' "$($c.Stuck) of $($c.HiddenNeurons) hidden neurons give nearly the same extreme answer to everything. $score" "Their sums got so large that they sit on the flat end of the $kind curve. A nudge there changes almost nothing, so they stop learning. Steps that are too big usually cause this." @(@{ Label = "Lower the learning rate to $lower"; LearningRate = $lower; Fresh = $true })
+            return & $say 'Stuck' $(if ($c.Stuck -eq 1) { 'A neuron is pushed to its limit' } else { 'Many neurons are pushed to their limit' }) "$(if ($c.HiddenNeurons -eq 1) { 'The only hidden neuron gives' } else { "$($c.Stuck) of $($c.HiddenNeurons) hidden neurons give$(if ($c.Stuck -eq 1) { 's' })" }) nearly the same extreme answer to everything. $score" "The sums got so large that they sit on the flat end of the $kind curve. A nudge there changes almost nothing, so learning stops. Steps that are too big usually cause this." @(@{ Label = "Lower the learning rate to $lower"; LearningRate = $lower; Fresh = $true })
         }
         if (-not $hidden.Count -and $gain -lt 0.02 -and $epochs -ge 30) {
             return & $say 'NoHidden' 'It can only draw one straight line' "$score The loss has stopped falling." 'Without a hidden layer, the network can only add up its inputs and compare the total with a limit. On a map that is one straight border. More training will not help. It needs neurons in between.' $addLayer
@@ -86,7 +86,7 @@ function Get-PSNeuronAdvice {
             return & $say 'TooSmall' 'The network is too small for this' "$score With $($c.HiddenNeurons) hidden neuron$(if ($c.HiddenNeurons -ne 1) { 's' }), the loss has nearly stopped falling." 'Each hidden neuron can add one bend to the answer. With so few, it can''t make the shape this problem needs.' $addNeurons
         }
         if ($c.Silent -ge 0.3 * $c.HiddenNeurons -and $c.Silent -gt 0 -and $gain -lt 0.02 -and $epochs -ge 30) {
-            return & $say 'SomeSilent' "$($c.Silent) of $($c.HiddenNeurons) hidden neurons do nothing" "They say 0 for every example, and the loss has nearly stopped falling. $score" 'ReLU gives 0 for any sum below zero, and a neuron that is always there gets no hint how to improve. The few that are left can''t do the job. tanh has no dead zone like that.' @($useTanh, $startOver)
+            return & $say 'SomeSilent' "$($c.Silent) of $($c.HiddenNeurons) hidden neurons $(if ($c.Silent -eq 1) { 'does' } else { 'do' }) nothing" "$(if ($c.Silent -eq 1) { 'It says' } else { 'They say' }) 0 for every example, and the loss has nearly stopped falling. $score" 'ReLU gives 0 for any sum below zero, and a neuron that is always there gets no hint how to improve. The few that are left can''t do the job. tanh has no dead zone like that.' @($useTanh, $startOver)
         }
         if ($jumpy -and $gain -lt 0.02 -and $epochs -ge 150) {
             return & $say 'Bouncing' 'It is bouncing around the answer' "The loss moves about $(Format-Percent $c.Jumpiness) up or down each epoch but no longer gets lower overall. $score" "The steps are too big to settle into the best spot. Smaller ones, set by the learning rate, let it get closer." @($useLower)

@@ -70,13 +70,27 @@ function Show-Advice($Advice) {
             $text = 'It repeats the readings very well, maybe too well.'
             $why = 'There is no narrow spot in the middle, so it can copy each reading straight across without learning how they belong together. It would copy a fault just as happily.'
         }
-        if ($app.LessonName -eq 'Words') { $title, $text, $why, $edge = Get-WordAdvice $Advice $title $text $why $edge }
+        if ($app.LessonName -eq 'Words' -and $Advice.State -ne 'Edited') { $title, $text, $why, $edge = Get-WordAdvice $Advice $title $text $why $edge }
         $guide.Show('Coach', $title, $text, $why, $null, $false, $edge)
         foreach ($t in $Advice.Try) { $buttons += @{ Text = $t.Label; Click = { param($d) Invoke-Try $d }; Data = $t; Primary = $first }; $first = $false }
-        if ($Advice.State -eq 'Memorizing' -and $app.LessonName -eq 'Digits') { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
+        if ($Advice.State -eq 'Memorizing' -and $app.LessonName -eq 'Digits' -and $app.Data.Count -lt $app.DigitData.Train.Count) { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
     }
-    if ($Advice.State -eq 'New') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
+    if ($Advice.State -in 'New', 'Edited') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
     Set-GuideButtons $buttons
+}
+
+function Get-EditAdvice($Advice) {
+    # The verdict goes by the training so far, which says nothing about weights changed by hand since then.
+    $h = $app.Net.LossHistory
+    if (-not $app.Moved -or -not $h.Count) { return $Advice }
+    $last = $h[$h.Count - 1]
+    $loss = $app.Net.Loss($app.Data)
+    if ($loss -le $last + 0.1 * $Advice.Checkup.GuessLoss) { return $Advice }
+    [pscustomobject]@{
+        State = 'Edited'; Title = "It hasn't trained since you changed it"; Mood = 'Plain'; Try = @(); Learned = $Advice.Learned; Checkup = $Advice.Checkup
+        Text = "The loss was $(Format-Loss $last) after training. With your change it is $(Format-Loss $loss), so the answers got worse."
+        Why = 'What it had learned is in the weights, and some of them are different now. Press Train and watch it repair them.'
+    }
 }
 
 function Watch-Unseen {
@@ -116,6 +130,7 @@ function Update-Coach([switch]$Now) {
     }
     $advice = Get-PSNeuronAdvice $app.Net $app.Data -TestData $app.Test
     Watch-Unseen
+    $advice = Get-EditAdvice $advice
     # While it trains, a verdict has to hold for two looks in a row, so the words don't flicker.
     if (-not $Now -and $app.Advice -and $advice.State -ne $app.Advice.State -and $advice.State -ne $app.Heard -and $app.Advice.State -ne 'New') { $app.Heard = $advice.State; return }
     $app.Heard = $advice.State

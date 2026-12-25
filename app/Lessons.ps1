@@ -323,7 +323,7 @@ function Invoke-LessonButton([string]$Name) {
                 try {
                     Set-ReportLesson (Import-PSNeuronReport $file)
                     $app.Sample = 0
-                    $app.Own = { "Your own reports are loaded. Each of the $($app.Reports.Names.Count) words they share is an input, and the network learns which words go with which of your $($app.Reports.Causes.Count) causes. $($app.Reports.Tests.Count) reports are kept back as a test." }
+                    $app.Own = { "Your own reports are loaded. Each of the $($app.Reports.Names.Count) words they share is an input, and the network learns which words go with which of your $($app.Reports.Causes.Count) causes. $(if ($app.Reports.Tests.Count -eq 1) { 'One report is' } else { "$($app.Reports.Tests.Count) reports are" }) kept back as a test." }
                     Reset-Network
                     $lossView.ForgetEarlier()
                     Show-TestReport

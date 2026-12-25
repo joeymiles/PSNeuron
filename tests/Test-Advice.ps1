@@ -109,5 +109,14 @@ foreach ($set in @(@('Few', $data.Few, 200, 'Memorizing'), @('Digits', $digits.T
     if (-not $ok) { $failed++ }
     '{0} {1} examples of digits: {2}. {3}' -f ($ok ? '  ok   ' : '  FAIL '), $set[1].Count, $advice.State, $advice.Text
 }
+# One epoch gives one loss, so there is nothing to compare it with yet.
+foreach ($epochs in 1, 2) {
+    $net = New-Net (New-Case XOR Sigmoid 0.5 @(1) 1) 1
+    $null = $net.TrainFor($data.XOR, $epochs, [double]::MaxValue)
+    $advice = Get-PSNeuronAdvice $net $data.XOR
+    $ok = $advice.State -eq 'Early' -and $advice.Text -notlike '*1 epochs*' -and ($advice.Text -like 'Loss went from*') -eq ($epochs -gt 1)
+    if (-not $ok) { $failed++ }
+    '{0} after {1}: {2}' -f ($ok ? '  ok   ' : '  FAIL '), $epochs, $advice.Text
+}
 if ($failed) { "`n$failed failed"; exit 1 }
 "`nThe advice holds up"

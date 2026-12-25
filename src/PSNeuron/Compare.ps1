@@ -26,7 +26,7 @@ function New-PSNeuronRace {
     $choices = switch ($By) {
         'Activation' { foreach ($a in 'Sigmoid', 'tanh', 'ReLU') { @{ Label = $a; Activation = $a } } }
         'LearningRate' { foreach ($f in 0.1, 1, 10) { $r = [math]::Clamp($LearningRate * $f, 0.001, 5.0); @{ Label = 'rate ' + $r.ToString('0.####'); LearningRate = $r } } }
-        'Size' { foreach ($s in $Sizes) { @{ Label = $(if (@($s).Count) { "$(@($s) -join '+') neurons" } else { 'no hidden layer' }); Hidden = [int[]]@($s) } } }
+        'Size' { foreach ($s in $Sizes) { @{ Label = $(if (@($s).Count) { "$(@($s) -join '+') neuron$(if ("$s" -ne '1') { 's' })" } else { 'no hidden layer' }); Hidden = [int[]]@($s) } } }
     }
     foreach ($c in $choices) {
         $h = if ($c.ContainsKey('Hidden')) { $c.Hidden } else { $Hidden }

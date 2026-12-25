@@ -11,7 +11,7 @@ function Get-WeightCount([int[]]$Hidden) {
     for ($i = 1; $i -lt $sizes.Count; $i++) { $count += ($sizes[$i - 1] + 1) * $sizes[$i] }
     $count
 }
-function Format-Layers([int[]]$Hidden) { if (@($Hidden).Count) { "$(@($Hidden).Count) hidden layer$(if (@($Hidden).Count -ne 1) { 's' }) ($(@($Hidden) -join ', then ') neurons)" } else { 'no hidden layer' } }
+function Format-Layers([int[]]$Hidden) { if (@($Hidden).Count) { "$(@($Hidden).Count) hidden layer$(if (@($Hidden).Count -ne 1) { 's' }) ($(@($Hidden) -join ', then ') neuron$(if (@($Hidden)[-1] -ne 1) { 's' }))" } else { 'no hidden layer' } }
 
 function Get-ChangeStart([string]$Kind, $Before) {
     # Several changes in a row, with no training in between, count as one. So does one drag of a slider.
@@ -152,7 +152,7 @@ function Show-LayerChange($Before) {
     }
     if ($now.Count -gt $was.Count) {
         if ($now.Count -eq 1) {
-            $text = "The answer used to come straight from the inputs. Now $($now[0]) neurons sit in between. Each looks for something of its own, and the answer combines what they find. $weights"
+            $text = "The answer used to come straight from the inputs. $(if ($now[0] -eq 1) { 'Now one neuron sits in between, and the answer only gets to see what it finds.' } else { "Now $($now[0]) neurons sit in between. Each looks for something of its own, and the answer combines what they find." }) $weights"
             $why = 'One neuron alone can only draw a straight border. Several together can draw corners and curves.'
         }
         else {

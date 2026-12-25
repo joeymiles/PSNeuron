@@ -468,7 +468,7 @@ function Invoke-Step {
     Update-Everything
     $after = $app.Net.LossHistory[$app.Net.LossHistory.Count - 1]
     $result = if ($after -lt $before) { 'The guesses got closer.' } else { 'The guesses got worse this time, which is common in single steps.' }
-    Set-Note "Epoch $('{0:N0}' -f $app.Net.Epoch)" ('Tried all {0:N0} examples and nudged the weights after each one. Loss went from {1} to {2}. {3}' -f $app.Data.Count, (Format-Loss $before), (Format-Loss $after), $result)
+    Set-Note "Epoch $('{0:N0}' -f $app.Net.Epoch)" ('Tried {0} and nudged the weights after each one. Loss went from {1} to {2}. {3}' -f (Format-Examples), (Format-Loss $before), (Format-Loss $after), $result)
     Update-Coach -Now
 }
 

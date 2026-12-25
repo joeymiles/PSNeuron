@@ -118,6 +118,16 @@ try {
             if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step "fault $small" }
             Invoke-LessonButton 'Show map'
             Confirm-That (Test-Drawing $view.Fault) 'The map is blank.'
+            $kept = $app.Net
+            for ($i = 0; $i -lt 8; $i++) {
+                Use-Network (New-Network)
+                $null = $app.Net.TrainFor($app.Data, 15 * (1 + $i), 3000)
+                Update-Everything
+                $null = Test-Drawing $view.Fault
+                Confirm-That ($view.Fault.DrawTime -lt 400) "Drawing the map takes $([int]$view.Fault.DrawTime) ms."
+                Confirm-That ($view.Fault.NamesInTheWay -eq 0) "$($view.Fault.NamesInTheWay) names cover something on the map."
+            }
+            Use-Network $kept
             if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step "fault map $small" }
             Invoke-LessonButton 'Show fix'
             $form.Size = $size
@@ -145,6 +155,11 @@ try {
         foreach ($each in 'Fault', 'Words', 'Digits') {
             Open-Lesson $each
             $null = Invoke-Training 1 1000
+            if ($each -eq 'Digits') {
+                Show-Advice (@{ State = 'Memorizing'; Title = 'It is memorizing'; Text = 'Text'; Why = 'Why'; Try = @(); Mood = 'Slow' })
+                Confirm-That (-not ($guideButtons | Where-Object Text -eq 'Learn from 1,500')) 'It offers the 1,500 pictures it already has.'
+                Set-DigitExamples 60
+            }
             Show-Advice (@{ State = 'Memorizing'; Title = 'It is memorizing'; Text = 'Text'; Why = 'Why'; Try = @(); Mood = 'Slow' })
             $offered = [bool]($guideButtons | Where-Object Text -eq 'Learn from 1,500')
             Confirm-That ($offered -eq ($each -eq 'Digits')) "$each offers it: $offered"
@@ -210,6 +225,16 @@ try {
         Edit-Neuron Randomize
         Invoke-Click ($guideButtons | Where-Object Text -eq 'Back to the coach')
         Confirm-That ($guide.Heading -eq $app.Advice.Title) 'The coach did not come back.'
+        # Damage by hand must not be praised, and training clears the verdict again.
+        Open-Lesson Neuron
+        Invoke-Training-For 1
+        $app.Net.SetWeight(0, 0, 0, -10); $app.Moved = $true
+        Update-Everything; Update-Coach -Now
+        Confirm-That ($app.Advice.State -eq 'Edited' -and $guide.Heading -like "It hasn't trained*") "The coach says $($guide.Heading)"
+        Test-GuideFits 'a damaged network'
+        Invoke-Training-For 1
+        Update-Coach -Now
+        Confirm-That ($app.Advice.State -ne 'Edited') 'The coach still talks about the change after training.'
     }
     Check 'the coach notices a dot in the wrong place' {
         Open-Lesson Dots

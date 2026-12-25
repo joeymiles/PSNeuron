@@ -52,10 +52,12 @@ function Get-WalkSteps {
 
 function Format-Loss([double]$Value) { if ($Value -lt 0.001) { $Value.ToString('F6') } else { $Value.ToString('F4') } }
 
+function Format-Examples { if ($app.Data.Count -eq 1) { 'the only example' } else { 'all {0:N0} examples' -f $app.Data.Count } }
+
 function Get-TrainingNote {
     $h = $app.Net.LossHistory
     if ($h.Count -lt 2) { return 'Each epoch tries every example once and nudges the weights towards a better answer.' }
-    'Each epoch tries all {0:N0} examples and nudges every weight after each one. Loss went from {1} to {2}.{3}' -f $app.Data.Count, (Format-Loss $h[0]), (Format-Loss $h[$h.Count - 1]), $(if (-not $app.Course) { ' The coach below says what that means.' })
+    'Each epoch tries {0} and nudges every weight after each one. Loss went from {1} to {2}.{3}' -f (Format-Examples), (Format-Loss $h[0]), (Format-Loss $h[$h.Count - 1]), $(if (-not $app.Course) { ' The coach below says what that means.' })
 }
 
 $helpText = @'

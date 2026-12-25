@@ -151,6 +151,9 @@ namespace PSNeuron.Ui
         float[] here;
         bool map;
 
+        /// <summary>How many names on the map cover a dot or another name, for the tests.</summary>
+        public int NamesInTheWay { get; private set; }
+
         public bool ShowMap { get { return map; } set { map = value; Invalidate(); } }
 
         // A small window needs the room for the fix.
@@ -245,6 +248,52 @@ namespace PSNeuron.Ui
             return y + Px(16) + h + Px(4);
         }
 
+        // Each name goes to the free place nearest to its dots, clear of every dot and other name.
+        // On a crowded map an early name can take the only room a later one has, so other orders get a try too.
+        Dictionary<int, RectangleF> PlaceNames(Graphics g, RectangleF r, List<PointF> points, RectangleF ring)
+        {
+            var kinds = Enumerable.Range(0, groupNames.Length).Where(k => groups.Contains(k)).ToList();
+            Dictionary<int, RectangleF> best = null;
+            double least = double.MaxValue;
+            for (int turn = 0; turn < Math.Max(1, kinds.Count); turn++)
+            {
+                double total = 0;
+                var placed = new Dictionary<int, RectangleF>();
+                foreach (int k in kinds.Skip(turn).Concat(kinds.Take(turn)))
+                {
+                    double cost;
+                    placed[k] = PlaceName(g.MeasureString(groupNames[k], Theme.Small), r, points.Where((p, i) => groups[i] == k).ToList(), points, placed.Values.Append(ring).ToList(), out cost);
+                    total += cost;
+                }
+                if (total < least) { least = total; best = placed; }
+                NamesInTheWay = best.Count(a => points.Any(a.Value.Contains) || a.Value.IntersectsWith(ring) || best.Any(b => b.Key != a.Key && b.Value.IntersectsWith(a.Value)));
+                if (NamesInTheWay == 0) break;
+            }
+            return best;
+        }
+
+        static RectangleF PlaceName(SizeF size, RectangleF r, List<PointF> mine, List<PointF> points, List<RectangleF> taken, out double least)
+        {
+            float cx = mine.Average(p => p.X), cy = mine.Average(p => p.Y);
+            var best = RectangleF.Empty;
+            least = double.MaxValue;
+            for (float y = r.Y + 2; y + size.Height < r.Bottom - 2; y += Px(3))
+                for (float x = r.X + 2; x + size.Width < r.Right - 2; x += Px(5))
+                {
+                    var box = new RectangleF(x, y, size.Width, size.Height);
+                    double dx = Math.Max(0, Math.Max(x - cx, cx - x - size.Width)), dy = y + size.Height / 2 - cy;
+                    double cost = Math.Sqrt(dx * dx + dy * dy) / Px(1);
+                    if (cost >= least) continue;
+                    cost += 5000 * taken.Count(t => t.IntersectsWith(box));
+                    if (cost >= least) continue;
+                    // Touching a dot's edge is bad, covering its middle is worse.
+                    var near = RectangleF.Inflate(box, Px(4), Px(3));
+                    foreach (var p in points) if (near.Contains(p)) cost += box.Contains(p) ? 2000 : 300;
+                    if (cost < least) { least = cost; best = box; }
+                }
+            return best;
+        }
+
         void DrawMap(Graphics g)
         {
             var r = new RectangleF(Px(16), BelowBox + Px(2), Width - Px(32), Height - BelowBox - Px(28));
@@ -262,33 +311,8 @@ namespace PSNeuron.Ui
                 var c = at(dots[i]);
                 using (var b = new SolidBrush(Colors[groups[i] % Colors.Length])) g.FillEllipse(b, c.X - Px(4), c.Y - Px(4), Px(8), Px(8));
             }
-            // Each name goes to the free place nearest to its dots.
-            var points = dots.Select(at).ToList();
-            var taken = new List<RectangleF>();
-            if (here != null) { var c = at(here); taken.Add(new RectangleF(c.X - Px(11), c.Y - Px(11), Px(22), Px(22))); }
-            for (int k = 0; k < groupNames.Length; k++)
-            {
-                var mine = Enumerable.Range(0, dots.Length).Where(i => groups[i] == k).Select(i => points[i]).ToList();
-                if (mine.Count == 0) continue;
-                var size = g.MeasureString(groupNames[k], Theme.Small);
-                float cx = mine.Average(p => p.X), cy = mine.Average(p => p.Y);
-                var best = RectangleF.Empty;
-                double least = double.MaxValue;
-                for (float y = r.Y + 2; y + size.Height < r.Bottom - 2; y += Px(6))
-                    for (float x = r.X + 2; x + size.Width < r.Right - 2; x += Px(10))
-                    {
-                        var box = new RectangleF(x, y, size.Width, size.Height);
-                        double dx = Math.Max(0, Math.Max(x - cx, cx - x - size.Width)), dy = y + size.Height / 2 - cy;
-                        double cost = Math.Sqrt(dx * dx + dy * dy) / Px(1);
-                        if (cost >= least) continue;
-                        cost += 1000 * taken.Count(t => t.IntersectsWith(box));
-                        var near = RectangleF.Inflate(box, Px(3), Px(2));
-                        if (cost < least) cost += 25 * points.Count(near.Contains);
-                        if (cost < least) { least = cost; best = box; }
-                    }
-                taken.Add(best);
-                Theme.Write(g, groupNames[k], Theme.Small, Colors[k % Colors.Length], RectangleF.Inflate(best, 1, 1), StringAlignment.Center, StringAlignment.Center);
-            }
+            var names = PlaceNames(g, r, dots.Select(at).ToList(), here == null ? RectangleF.Empty : RectangleF.Inflate(new RectangleF(at(here), SizeF.Empty), Px(11), Px(11)));
+            foreach (var name in names) Theme.Write(g, groupNames[name.Key], Theme.Small, Colors[name.Key % Colors.Length], RectangleF.Inflate(name.Value, 1, 1), StringAlignment.Center, StringAlignment.Center);
             if (here != null)
             {
                 var c = at(here);

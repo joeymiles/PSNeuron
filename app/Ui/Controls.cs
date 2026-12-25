@@ -232,7 +232,7 @@ namespace PSNeuron.Ui
         void PaintFrame(object sender, PaintEventArgs e)
         {
             Theme.Quality(e.Graphics);
-            using (var path = Theme.Round(new RectangleF(Left - Px(5), Top - Px(4), Width + Px(10), Height + Px(7)), Px(6)))
+            using (var path = Theme.Round(new RectangleF(Left - Px(5), Top - Px(2), Width + Px(10), Height + Px(4)), Px(6)))
             using (var p = new Pen(Theme.Amber, Px(2))) e.Graphics.DrawPath(p, path);
         }
         protected override void OnMove(EventArgs e) { base.OnMove(e); if (framed != null) framed.Invalidate(); }
