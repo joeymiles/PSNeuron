@@ -77,6 +77,8 @@ WORDS
 - Gradient descent: moving every weight a little in the direction that lowers the loss.
 - Backpropagation: working out each weight's share of the blame, from the answer back to the inputs.
 - Overfitting: remembering the examples instead of learning from them.
+- Backbone and heads: one shared first part of a network, and small parts on top that each answer one question.
+- Attention: each part of the answer learns which inputs to look at, and how much.
 
 HOW TO GET BETTER RESULTS
 Change one thing at a time. If the loss jumps around, lower the learning rate. If it barely moves, raise it or give it more time. If it levels off too early, add neurons. If it does well on its examples but badly on new ones, get more examples. The coach at the bottom checks these for you, and Compare settings tries them side by side.

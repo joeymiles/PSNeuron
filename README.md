@@ -22,6 +22,23 @@ You don't need to know anything beforehand. The window opens with a short course
 
 After that, the space at the bottom becomes a coach. It measures what your network is doing, says in plain words why it is going well or badly, and offers a fix you can try with one click. **Compare settings** trains several choices side by side from different random starts, so you can see for yourself which works better and read why.
 
+## How a car learns to see
+
+A second course, in the **Course** menu, follows the story Andrej Karpathy told at [Tesla AI Day in 2021](https://www.youtube.com/watch?v=3SypMvnQT_s): how a car turns camera pictures into a map of the road. Each of its six stages starts with something simple, shows where it breaks, and adds the idea that fixes it.
+
+![Maps of a tiny road: separate cameras report one truck three times, and one map with memory still knows where a hidden car is](docs/car-vision.png)
+
+| Stage | The idea | Where it breaks |
+|-------|----------|-----------------|
+| **One camera** | One small network for each question | Every new question costs a whole network |
+| **Shared backbone** | Look once, answer many questions | One camera can't see all around |
+| **Camera by camera** | Eight cameras report, and hand-written rules merge the reports | One truck is counted several times |
+| **One map** | One network draws the map, using attention | A car behind a truck is forgotten |
+| **Memory** | The network also gets the last few moments | A long wait still wipes them out |
+| **All together** | The first version and the last, side by side | |
+
+You train every network yourself, in seconds, and the scores on screen are measured as you go. It all happens in a tiny flat world with eight pixels per camera, so it shows the ideas, not the real system. This course is independent and is not connected to Tesla or Andrej Karpathy.
+
 ## Seven lessons
 
 | Lesson | What you see |

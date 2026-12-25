@@ -12,7 +12,9 @@ param(
     # Opens this lesson. Without it, the beginner course starts.
     [ValidateSet('Neuron', 'XOR', 'Dots', 'Digits', 'Health', 'Disk', 'Sine')] [string]$Lesson,
     # Opens every lesson, trains it, checks the results and exits. Used by the automated tests.
-    [switch]$SmokeTest
+    [switch]$SmokeTest,
+    # Opens the second course, about how a car learns to see, right away.
+    [switch]$CarCourse
 )
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The window needs Windows. The PSNeuron module and the examples folder also work on Linux and macOS.' }
@@ -20,6 +22,7 @@ if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     $again = @('-NoProfile', '-STA', '-File', $PSCommandPath)
     if ($Lesson) { $again += '-Lesson', $Lesson }
     if ($SmokeTest) { $again += '-SmokeTest' }
+    if ($CarCourse) { $again += '-CarCourse' }
     & (Get-Process -Id $PID).Path @again
     exit $LASTEXITCODE
 }
@@ -53,6 +56,7 @@ $app = @{
 . (Join-Path $PSScriptRoot 'Explain.ps1')
 . (Join-Path $PSScriptRoot 'Coach.ps1')
 . (Join-Path $PSScriptRoot 'Course.ps1')
+. (Join-Path $PSScriptRoot 'CarVision.ps1')
 
 # ---- window ----------------------------------------------------------------
 
@@ -537,6 +541,8 @@ function Show-CourseMenu {
         $item = $courseMenu.Items.Add("$($i + 1). $($chapters[$i].Title)", $null, { Start-Course $this.Tag })
         $item.Tag = $i
     }
+    $null = $courseMenu.Items.Add('-')
+    $null = $courseMenu.Items.Add('Second course: how a car learns to see', $null, { Show-CarCourse })
     $courseMenu.Show($btnCourse, 0, $btnCourse.Height)
 }
 
@@ -623,6 +629,7 @@ if ($SmokeTest) {
     exit $script:windowFailures
 }
 if (-not $Lesson) { Start-Course }
+if ($CarCourse) { $form.add_Shown({ Show-CarCourse }) }
 $timer.Start()
 $null = $form.ShowDialog()
 foreach ($d in $timer, $walkTimer, $tips, $menu, $form) { $d.Dispose() }

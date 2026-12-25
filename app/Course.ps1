@@ -222,7 +222,10 @@ function Update-CourseText {
         else { $buttons += @{ Text = 'Do it for me'; Click = { & (Get-CourseStep).Show } } }
         $buttons += @{ Text = 'Skip'; Click = { Move-Course 1 } }
     }
-    elseif ($last) { $buttons += @{ Text = 'Finish'; Click = { Stop-Course }; Primary = $true } }
+    elseif ($last) {
+        $buttons += @{ Text = 'Finish'; Click = { Stop-Course }; Primary = $true }
+        $buttons += @{ Text = 'Second course: how a car learns to see'; Click = { Stop-Course; Show-CarCourse } }
+    }
     else { $buttons += @{ Text = 'Next'; Click = { Move-Course 1 }; Primary = $true } }
     if (-not $last) { $buttons += @{ Text = 'Leave the course'; Click = { Stop-Course } } }
     Set-GuideButtons $buttons

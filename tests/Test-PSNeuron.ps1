@@ -256,5 +256,31 @@ Test 'a race treats every setting the same' {
     $result = @(Get-PSNeuronRaceResult $race)
     Assert ($result.Count -eq 4 -and $result[0].ReadyAt -eq 0 -and $result[3].Learned -gt $result[0].Learned) 'The results make no sense.'
 }
+
+Test 'the attention network works out its corrections correctly' {
+    $data = [PSNeuron.MapLesson]::Make(5, 3, 0, $false)
+    $net = [PSNeuron.AttentionMap]::new(1)
+    $gap = $net.CheckGradients($data.Inputs[0], $data.Targets[0])
+    Assert ($gap -lt 0.01) "They are off by $gap"
+    $sum = ($net.LookOf(33) | Measure-Object -Sum).Sum
+    Assert ([math]::Abs($sum - 1) -lt 1e-4) "The shares of what a square looks at add up to $sum"
+}
+Test 'straightening undoes a turned camera' {
+    $scene = [PSNeuron.Road]::Scene([Random]::new(2), 3, 0)
+    $right = [PSNeuron.Road]::See($scene, 0)
+    $gap = { param($row) $sum = 0.0; for ($i = 0; $i -lt 64; $i++) { $sum += [math]::Abs($row[$i] - $right[$i]) }; $sum }
+    foreach ($turned in -10, 10) {
+        $seen = [PSNeuron.Road]::See($scene, $turned)
+        $before = & $gap $seen; $after = & $gap ([PSNeuron.Road]::Straighten($seen, $turned))
+        Assert ($after -lt $before / 3) "Off by $before before and $after after"
+    }
+}
+Test 'a car behind the truck is hidden, and beside it is not' {
+    $c = [PSNeuron.Crossing]@{ TruckX = 0; CarX = 0; Speed = 6 }
+    Assert $c.Hidden(0) 'The car can be seen through the truck.'
+    $c.CarX = 13.4
+    Assert (-not $c.Hidden(0)) 'The car beside the truck is hidden.'
+    Assert ($c.Queue(8, 0).Count -eq 8 * [PSNeuron.Crossing]::Seen) 'The queue has the wrong length.'
+}
 if ($script:failed) { Write-Host "`n$($script:failed) failed" -ForegroundColor Red; exit 1 }
 Write-Host "`nAll tests passed" -ForegroundColor Green

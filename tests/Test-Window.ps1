@@ -37,6 +37,18 @@ function Test-GuideFits([string]$Name) {
     $right = ($guideButtons | ForEach-Object Right | Measure-Object -Maximum).Maximum
     Confirm-That ($right -le $guide.Width) "The buttons of $Name do not fit."
 }
+function Test-CarFits([string]$Name) {
+    # Everything a step shows has to draw, and all its words and buttons have to fit.
+    $g = $car.Guide.CreateGraphics()
+    try {
+        $tall = @{ guide = $car.Guide.TextHeight($g), $car.Guide.TextRoom }
+        foreach ($b in 'Facts', 'Bars') { if ($car[$b].Visible) { $tall[$b] = $car[$b].ContentHeight($g), $car[$b].Height } }
+    }
+    finally { $g.Dispose() }
+    foreach ($k in $tall.Keys) { if ($tall[$k][0] -gt $tall[$k][1]) { $script:windowFailures++; Write-Host "  FAIL  $Name, $k needs $([int]$tall[$k][0]) pixels and has $($tall[$k][1])" } }
+    Confirm-That (($car.Buttons | ForEach-Object Right | Measure-Object -Maximum).Maximum -le $car.Guide.Width) "The buttons of $Name do not fit."
+    foreach ($v in $car.Front, $car.Left, $car.Middle, $car.Right, $car.Facts, $car.Bars, $car.Pipeline) { if ($v.Visible) { Confirm-That (Test-Drawing $v) "$Name left $($v.GetType().Name) blank." } }
+}
 function Complete-Race([string]$By) {
     # The comparison without opening its window, which would wait for someone to close it.
     New-CompareWindow
@@ -237,6 +249,41 @@ try {
                 if (Get-Command Save-Race -ErrorAction Ignore) { Save-Race "$key $by" }
             }
         }
+    }
+    Check 'the car course can be done from start to end, and its text fits' {
+        New-CarWindow
+        $car.Window.Opacity = 0
+        $car.Window.Show()
+        try {
+            $count = ($carStages | ForEach-Object { $_.Steps.Count } | Measure-Object -Sum).Sum
+            for ($n = 1; $n -le $count; $n++) {
+                $name = "car stage $($car.Stage + 1), step $($car.At + 1)"
+                Test-CarFits $name
+                if (@(Get-CarMissing).Count) {
+                    Invoke-Click ($car.Buttons | Where-Object Text -eq 'Train')
+                    $end = $app.Clock.Elapsed.TotalSeconds + 120
+                    while ($car.Queue.Count -and $app.Clock.Elapsed.TotalSeconds -lt $end) { Invoke-CarFrame }
+                    Confirm-That (-not @(Get-CarMissing).Count) "$name did not finish training."
+                }
+                if ($car.Step.Done) {
+                    Confirm-That (-not (& $car.Step.Done)) "$name was done before it started."
+                    & $car.Step.Show
+                    Confirm-That (& $car.Step.Done) "$name could not be finished."
+                }
+                if ($car.Step.Drive) { while (-not $car.Crossing.Hidden($car.Ago)) { $car.Ago -= 0.25; if ($car.Ago -lt 0) { New-CarCrossing } }; Show-CarViews }
+                Test-CarFits "$name, when done"
+                if (Get-Command Save-Car -ErrorAction Ignore) { Save-Car $name }
+                if ($n -lt $count) { Move-CarStep 1 }
+            }
+            $m = $car.Models
+            $fixes = @(
+                @('one shared network', 3, ($car.SeparateWork / $car.SharedWork), 2.9), @('a truck reported twice', 1, ($m.Separate.Scores[0][1] / $m.Separate.Scores[0][2]), 1.3),
+                @('one map', $car.BestSeparate, $m.Map.Scores[0], ($car.BestSeparate + 0.12)), @('straightening', $m.Map.Scores[1], $m.Map.Scores[2], ($m.Map.Scores[1] + 0.05)),
+                @('memory', $m.Glance.Scores[1], $m.Memory.Scores[1], ($m.Glance.Scores[1] + 0.25)))
+            foreach ($f in $fixes) { Write-Host ('          {0}: {1:0.00} and {2:0.00}' -f $f[0..2]); Confirm-That ($f[2] -ge $f[3]) "The course promises more than $($f[0]) delivered." }
+            Confirm-That (($m.Shared.Scores | Measure-Object -Minimum).Minimum -gt 0.95) "The shared network answers $($m.Shared.Scores -join ', ')"
+        }
+        finally { $car.Window.Close() }
     }
 }
 finally { $form.Close() }
