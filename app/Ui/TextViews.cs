@@ -302,16 +302,22 @@ namespace PSNeuron.Ui
             Theme.Write(g, trained ? "Dots: practice reports. Amber ring: the report above." : "Not trained yet, so the causes are still mixed up.", Theme.Small, Theme.Text2, new RectangleF(Px(8), Height - Px(24), Width - Px(16), Px(20)), StringAlignment.Center, StringAlignment.Center);
             if (dots.Length == 0) return;
             float left = dots.Min(d => d[0]), right = dots.Max(d => d[0]), low = dots.Min(d => d[1]), high = dots.Max(d => d[1]);
-            var inner = RectangleF.Inflate(r, -Px(40), -Px(20));
-            Func<float[], PointF> at = d => new PointF(
-                Math.Clamp(inner.X + inner.Width * (d[0] - left) / Math.Max(1e-6f, right - left), r.X + Px(8), r.Right - Px(8)),
-                Math.Clamp(inner.Bottom - inner.Height * (d[1] - low) / Math.Max(1e-6f, high - low), r.Y + Px(8), r.Bottom - Px(8)));
+            // Where the names don't fit between the dots, the dots move closer together until there is room at the edges.
+            Func<float[], PointF> at = null;
+            Dictionary<int, RectangleF> names = null;
+            for (int squeeze = 0; squeeze < 4 && (names == null || NamesInTheWay > 0); squeeze++)
+            {
+                var inner = RectangleF.Inflate(r, -Px(40) - squeeze * r.Width / 20, -Px(20) - squeeze * r.Height / 14);
+                at = d => new PointF(
+                    Math.Clamp(inner.X + inner.Width * (d[0] - left) / Math.Max(1e-6f, right - left), r.X + Px(8), r.Right - Px(8)),
+                    Math.Clamp(inner.Bottom - inner.Height * (d[1] - low) / Math.Max(1e-6f, high - low), r.Y + Px(8), r.Bottom - Px(8)));
+                names = PlaceNames(g, r, dots.Select(at).ToList(), here == null ? RectangleF.Empty : RectangleF.Inflate(new RectangleF(at(here), SizeF.Empty), Px(11), Px(11)));
+            }
             for (int i = 0; i < dots.Length; i++)
             {
                 var c = at(dots[i]);
                 using (var b = new SolidBrush(Colors[groups[i] % Colors.Length])) g.FillEllipse(b, c.X - Px(4), c.Y - Px(4), Px(8), Px(8));
             }
-            var names = PlaceNames(g, r, dots.Select(at).ToList(), here == null ? RectangleF.Empty : RectangleF.Inflate(new RectangleF(at(here), SizeF.Empty), Px(11), Px(11)));
             foreach (var name in names) Theme.Write(g, groupNames[name.Key], Theme.Small, Colors[name.Key % Colors.Length], RectangleF.Inflate(name.Value, 1, 1), StringAlignment.Center, StringAlignment.Center);
             if (here != null)
             {
