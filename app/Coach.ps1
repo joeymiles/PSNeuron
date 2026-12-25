@@ -15,6 +15,7 @@ function Get-NeuronSum([int]$Layer, [int]$Index) {
 }
 
 function Update-Curve {
+    if ($app.Change) { return }
     $l = $network.SelectedLayer
     if ($l -lt 1 -or $l -gt $app.Net.LayerCount) { return }
     $kind = if ($l -eq $app.Net.LayerCount) { $app.Net.OutputActivation } else { $app.Net.Activation }
@@ -54,10 +55,11 @@ function Set-GuideLayout {
 
 function Show-Advice($Advice) {
     $app.Advice = $Advice
-    if ($app.Course) { return }
+    if ($app.Course -or $app.Change) { return }
     $edge = switch ($Advice.Mood) { 'Good' { $theme::Green } 'Slow' { $theme::Amber } 'Plain' { $theme::Blue } default { $theme::RedText } }
     $title = $Advice.Title; $text = $Advice.Text; $why = $Advice.Why
-    $buttons = @()
+    $buttons = @(Get-ContinueButton)
+    $first = $true
     if ($Advice.State -eq 'New') {
         $title = $app.Lesson.Title; $text = "$($app.Lesson.Intro)`n$($app.Lesson.Kind)"
         $guide.Show('What this is', $title, $text, $null, $null, $false, $edge)
@@ -67,20 +69,29 @@ function Show-Advice($Advice) {
             $text = 'It repeats the readings very well, maybe too well.'
             $why = 'There is no narrow spot in the middle, so it can copy each reading straight across without learning how they belong together. It would copy a fault just as happily.'
         }
+        if ($app.LessonName -eq 'Disk' -and $app.BestMiss -and $app.Net.Epoch -gt 500 -and $app.Miss -gt 2 * $app.BestMiss.Miss + 1) {
+            $edge = $theme::Amber
+            $title = 'It has trained for too long'
+            $text = "On the last days, which it never saw, the forecast is now off by $('{0:0.0}' -f $app.Miss) GB on average. Around epoch $('{0:N0}' -f $app.BestMiss.Epoch) it was only $('{0:0.0}' -f $app.BestMiss.Miss) GB."
+            $why = 'The loss still falls, because the network is now learning the small random bumps of the past by heart, and those don''t come back. That is why people keep some data hidden and stop when the results on it get worse.'
+            $Advice.Try = @(@{ Label = 'Start over and stop sooner'; Fresh = $true })
+        }
         $guide.Show('Coach', $title, $text, $why, $null, $false, $edge)
-        foreach ($t in $Advice.Try) { $buttons += @{ Text = $t.Label; Click = { param($d) Invoke-Try $d }; Data = $t; Primary = -not $buttons.Count } }
-        if ($Advice.State -eq 'Memorizing') { $buttons += @{ Text = 'Use all 1,500 examples'; Click = { Invoke-LessonButton 'Use all 1,500'; Start-Training }; Primary = $true } }
+        foreach ($t in $Advice.Try) { $buttons += @{ Text = $t.Label; Click = { param($d) Invoke-Try $d }; Data = $t; Primary = $first }; $first = $false }
+        if ($Advice.State -eq 'Memorizing') { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
     }
-    $buttons += @{ Text = 'Compare settings'; Click = { Show-Compare } }
+    if ($Advice.State -eq 'New') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
     Set-GuideButtons $buttons
 }
+
+function Get-ContinueButton { if ($app.Bookmark) { @{ Text = 'Continue course'; Click = { Resume-Course } } } }
 
 function Update-Coach([switch]$Now) {
     if (-not $app.Data) {
         $app.Advice = $null
         if (-not $app.Course) {
             $guide.Show('Coach', 'Nothing to learn from yet', 'Left-click the map for red dots and right-click for blue ones. A network needs examples of both.', $null, $null, $false, $theme::Blue)
-            Set-GuideButtons @()
+            Set-GuideButtons @(Get-ContinueButton)
         }
         return
     }
@@ -108,6 +119,7 @@ function Set-Rate([double]$Rate) {
 function Invoke-Try($Try) {
     # Does what the coach suggested and trains again, so the difference shows at once.
     Stop-Training
+    $app.Change = $null
     if ($Try.LearningRate) { Set-Rate $Try.LearningRate }
     if ($Try.Activation) { Set-Activation $Try.Activation }
     if ($Try.Hidden) { $app.Hidden = @($Try.Hidden) }
@@ -119,6 +131,17 @@ function Invoke-Try($Try) {
 # ---- comparing settings ----------------------------------------------------
 
 function New-LessonRace([string]$By) {
+    if ($By -eq 'Change') {
+        # The settings before the latest change against the ones after it.
+        $race = [PSNeuron.Race]::new($app.Data, $app.Lesson.RaceEpochs)
+        foreach ($lane in @('before', $app.Change.Before), @('with your change', (Get-Setup))) {
+            $s = $lane[1]
+            $p = @{ Inputs = $app.Data.InputCount; Outputs = $app.Data.OutputCount; Activation = $s.Activation; OutputActivation = $app.Lesson.Output; LearningRate = $s.Rate }
+            if ($s.Hidden.Count) { $p.Hidden = [int[]]$s.Hidden }
+            $race.Lanes.Add([PSNeuron.Lane]@{ Label = $lane[0]; Networks = [PSNeuron.FastNetwork[]]@(foreach ($seed in 1..5) { New-PSNeuronNetwork @p -Seed $seed }) })
+        }
+        return $race
+    }
     $p = @{ Data = $app.Data; By = $By; Hidden = [int[]]$app.Hidden; Activation = $cmbActivation.SelectedItem; OutputActivation = $app.Lesson.Output; LearningRate = $sldRate.Value; Epochs = $app.Lesson.RaceEpochs }
     if ($By -eq 'Size') { $p.Sizes = $app.Lesson.Sizes }
     New-PSNeuronRace @p
@@ -126,6 +149,17 @@ function New-LessonRace([string]$By) {
 
 function Get-RaceStory([string]$By, [object[]]$Results) {
     # First what happened here, from the results. Then why, which holds in general.
+    if ($By -eq 'Change') {
+        $a = $Results[0]; $b = $Results[1]
+        $story = if ($a.ReadyAt -and $b.ReadyAt) {
+            $words = if ($b.ReadyAt -lt $a.ReadyAt / 1.3) { 'Your change helped here: it got there sooner' } elseif ($b.ReadyAt -gt $a.ReadyAt * 1.3) { 'Your change slowed it down here: it got there later' } else { 'Your change made little difference to the speed' }
+            "$words, after $('{0:N0}' -f $b.ReadyAt) epochs, against $('{0:N0}' -f $a.ReadyAt) before."
+        }
+        elseif ($b.ReadyAt) { "Your change made the difference: it got there after $('{0:N0}' -f $b.ReadyAt) epochs, and the old settings didn't in this time." }
+        elseif ($a.ReadyAt) { "Your change hurt here: it didn't get there in this time, and the old settings did after $('{0:N0}' -f $a.ReadyAt) epochs." }
+        else { "Neither got there in this time. The old settings removed $(Format-Share $a.Learned) of the error, and yours $(Format-Share $b.Learned)." }
+        return "$story It worked from $($b.Worked) of 5 random starts, against $($a.Worked) before.`n`nWhy: $($app.Change.Why)"
+    }
     $best = @($Results | Where-Object { $_.ReadyAt -and $_.Worked * 2 -gt $_.Starts } | Sort-Object ReadyAt)
     $failed = @($Results | Where-Object { -not $_.ReadyAt })
     $story = if (-not $best.Count) { 'None of these got there in the time given. ' }
@@ -148,6 +182,11 @@ function Get-RaceStory([string]$By, [object[]]$Results) {
     "$story`n`nWhy: $why"
 }
 
+function Get-LaneSetup($Lane) {
+    $n = $Lane.Networks[0]; $sizes = $n.GetSizes()
+    @{ Hidden = @(if ($sizes.Count -gt 2) { $sizes[1..($sizes.Count - 2)] }); Activation = $n.Activation; Rate = [math]::Round([double]$n.LearningRate, 5) }
+}
+
 function Update-Race {
     $race = $compare.Race
     if (-not $race -or $compare.Finished) { return }
@@ -159,7 +198,7 @@ function Update-Race {
     $yesNo = $app.Lesson.Score
     $compare.View.ScoreTitle = if ($app.Test) { 'Unseen right' } elseif ($yesNo) { 'Right' } else { 'Error gone' }
     $rows = for ($i = 0; $i -lt $race.Lanes.Count; $i++) {
-        $row = [PSNeuron.Ui.RaceView+Row]@{ Label = $race.Lanes[$i].Label; Left = [double[]]@($race.Lanes[$i].Curve() | ForEach-Object { $_ / $guess }) }
+        $row = [PSNeuron.Ui.RaceView+Row]@{ Label = "$($race.Lanes[$i].Label)$(if ($i -eq $compare.Current) { ' (now)' })"; Left = [double[]]@($race.Lanes[$i].Curve() | ForEach-Object { $_ / $guess }) }
         if ($finished) {
             $r = $results[$i]
             $row.Score = "$([math]::Floor(100 * $(if ($yesNo) { $r.Accuracy } else { $r.Learned }) + 1e-6))%"
@@ -176,6 +215,16 @@ function Update-Race {
         $compare.Results = $results
         $compare.Text.Note = Get-RaceStory $compare.By $results
         $compare.Text.Heading = 'What this shows'
+        # The quickest one that isn't in use yet can be taken over with one click.
+        $best = 0..($results.Count - 1) | Where-Object { $results[$_].ReadyAt -and $results[$_].Worked * 2 -gt $results[$_].Starts } | Sort-Object { $results[$_].ReadyAt } | Select-Object -First 1
+        if ($null -ne $best) {
+            $setup = Get-LaneSetup $race.Lanes[$best]
+            if (-not (Test-SameSetup $setup (Get-Setup))) {
+                $compare.Use.Tag = @{ Setup = $setup; Label = $results[$best].Label }
+                $compare.Use.Text = if ($compare.By -eq 'Change') { 'Go back to before' } else { "Use $($results[$best].Label)" }
+                $compare.Use.Visible = $true
+            }
+        }
         $compare.Text.Invalidate()
     }
     else { $compare.Text.Heading = "Training $([int](100 * $race.Progress))%"; $compare.Text.Invalidate() }
@@ -185,6 +234,7 @@ function Start-Race([string]$By) {
     $compare.By = $By
     $compare.Frame = 0
     $compare.Finished = $false
+    $compare.Use.Visible = $false
     foreach ($b in $compare.Tabs) { $b.Checked = $b.Tag -eq $By }
     $compare.Text.Note = "Each setting starts five times from different random weights, because one start can be lucky or unlucky. The lines show the middle one. Everything else stays as you set it."
     if ($By -eq 'Activation' -and -not $app.Hidden.Count) {
@@ -195,20 +245,29 @@ function Start-Race([string]$By) {
         return
     }
     $compare.Race = New-LessonRace $By
+    # The settings in use are marked, except where the labels already say it.
+    $compare.Current = -1
+    if ($By -ne 'Change') {
+        $mine = Get-Setup
+        for ($i = 0; $i -lt $compare.Race.Lanes.Count; $i++) { if (Test-SameSetup $mine (Get-LaneSetup $compare.Race.Lanes[$i])) { $compare.Current = $i } }
+    }
 }
 
 function New-CompareWindow {
     $window = [Windows.Forms.Form]@{ Text = "Compare settings: $($app.Lesson.Title)"; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new((Px 820), (Px 640)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
     $window.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
-    $script:compare = @{ Window = $window; Race = $null; Finished = $false; Frame = 0; Results = $null; By = $null; Tabs = @() }
+    $script:compare = @{ Window = $window; Race = $null; Finished = $false; Frame = 0; Results = $null; By = $null; Tabs = @(); Use = $null; Chosen = $null; Current = -1 }
     $x = Px 16
-    foreach ($t in @('Activation', 'Activation'), @('LearningRate', 'Learning rate'), @('Size', 'Network size')) {
+    foreach ($t in @(if ($app.Change) { , @('Change', 'Your change') }) + @(, @('Activation', 'Activation')) + @(, @('LearningRate', 'Learning rate')) + @(, @('Size', 'Network size'))) {
         $b = New-Button $t[1] { Start-Race $this.Tag } $window -Tab
         $b.Tag = $t[0]
-        $b.SetBounds($x, (Px 10), (Px 130), (Px 34)); $x += Px 134
+        $b.SetBounds($x, (Px 10), (Px 124), (Px 34)); $x += Px 128
         $compare.Tabs += $b
     }
+    $compare.Use = New-Button 'Use this' { $compare.Chosen = $this.Tag; $compare.Window.Close() } $window -Primary
+    $compare.Use.SetBounds((Px 584), (Px 11), (Px 220), (Px 32))
+    $compare.Use.Visible = $false
     $compare.View = [PSNeuron.Ui.RaceView]::new()
     $compare.View.SetBounds(0, (Px 52), (Px 820), (Px 420))
     $compare.Text = [PSNeuron.Ui.NoteCard]@{ TextFont = $theme::Body }
@@ -216,15 +275,23 @@ function New-CompareWindow {
     $window.Controls.AddRange(@($compare.View, $compare.Text))
 }
 
-function Show-Compare {
+function Use-Choice($Choice) {
+    # Takes over the winner of a comparison, with fresh weights as in the comparison.
+    $before = Get-Setup
+    Use-Setup $Choice.Setup
+    Show-Change Compare $before "You are now using $($Choice.Label)" "It got there first in the comparison. The network starts again from new random weights: $(Format-Layers $app.Hidden), $($app.Net.Activation), learning rate $($Choice.Setup.Rate)." 'The winner on this problem may lose on another one. That is why people compare instead of trusting a rule.'
+}
+
+function Show-Compare([string]$By) {
     Stop-Training
-    if (-not $app.Data) { return }
+    if (-not $app.Data) { Set-Note 'Nothing to compare yet' 'Add some red and blue dots first.'; return }
     New-CompareWindow
     $ticker = [Windows.Forms.Timer]@{ Interval = 30 }
     $ticker.add_Tick({ Update-Race })
-    Start-Race $(if ($app.Hidden.Count) { 'Activation' } else { 'LearningRate' })
+    Start-Race $(if ($By) { $By } elseif ($app.Hidden.Count) { 'Activation' } else { 'LearningRate' })
     $ticker.Start()
     $null = $compare.Window.ShowDialog($form)
     $ticker.Dispose()
     $compare.Window.Dispose()
+    if ($compare.Chosen) { if ($compare.By -eq 'Change') { Undo-Change } else { Use-Choice $compare.Chosen } }
 }

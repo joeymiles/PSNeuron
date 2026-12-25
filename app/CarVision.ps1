@@ -266,7 +266,7 @@ function Show-Still([int]$Chosen) {
             $m.Reports = ConvertTo-Box $found
             $car.Reported = $found.Count; $car.Really = $car.Scene.Count
         }
-        $m.Legend = 'Dashed: reported vehicles. Outlines: what is really there.'
+        $m.Legend = "Dashed: reported vehicles$(if ($join) { ", merged within $join meters" }). Outlines: what is really there."
         Show-SeparateBars
     }
     else {
@@ -430,8 +430,8 @@ function Update-CarStep {
     }
     if ($last) {
         $buttons += @{ Text = 'Watch the talk'; Click = { Start-Process $talkUrl }; Primary = $true }
-        $buttons += @{ Text = 'Close'; Click = { $car.Window.Close() } }
     }
+    $buttons += @{ Text = 'Back to PSNeuron'; Click = { $car.Window.Close() } }
     Set-CarButtons $buttons
 }
 
@@ -521,6 +521,8 @@ function New-CarWindow {
     $window = [Windows.Forms.Form]@{ Text = 'How a car learns to see'; BackColor = $theme::Back; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new($w, $h); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
     $window.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
+    # Closing the window keeps the trained networks and the place, for the next time it opens.
+    $kept = $car
     $script:car = @{
         Window = $window; Tabs = @(); Buttons = [Collections.Generic.List[object]]::new(); Key = $null
         Models = @{}; Queue = @(); Total = 1; Progress = 0.0; Frame = 0; Random = [Random]::new(4)
@@ -553,8 +555,9 @@ function New-CarWindow {
     $car.Guide.ButtonRoom = Px 40
     $window.Controls.AddRange(@($car.Pipeline, $car.Front, $car.Left, $car.Middle, $car.Right, $car.Facts, $car.Bars, $car.Guide))
     $car.Middle.add_SquareClicked({ param($cell) Select-Square $cell })
+    if ($kept) { $car.Models = $kept.Models; $car.BestSeparate = $kept.BestSeparate }
     New-CarPicture; New-CarScene Any; New-CarCrossing
-    Show-CarStep 0 0
+    if ($kept) { Show-CarStep $kept.Stage $kept.At } else { Show-CarStep 0 0 }
 }
 
 function Show-CarCourse {

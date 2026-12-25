@@ -50,6 +50,23 @@ namespace PSNeuron.Ui
             Huge = Make(mono, 46, FontStyle.Bold);
         }
 
+        /// <summary>The mark from the header, for the title bar and the taskbar.</summary>
+        public static Icon MakeIcon()
+        {
+            using (var b = new Bitmap(64, 64))
+            {
+                using (var g = Graphics.FromImage(b))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var path = Round(new RectangleF(0, 0, 63, 63), 14)) using (var f = new SolidBrush(Back)) g.FillPath(f, path);
+                    using (var p = new Pen(Red, 6)) { g.DrawLine(p, 16, 14, 44, 32); g.DrawLine(p, 16, 50, 44, 32); }
+                    using (var f = new SolidBrush(Text)) { g.FillEllipse(f, 8, 6, 16, 16); g.FillEllipse(f, 8, 42, 16, 16); }
+                    using (var f = new SolidBrush(RedText)) g.FillEllipse(f, 32, 20, 24, 24);
+                }
+                return Icon.FromHandle(b.GetHicon());
+            }
+        }
+
         static Font Make(string family, float size, FontStyle style)
         {
             return new Font(family, size * Scale, style, GraphicsUnit.Pixel);

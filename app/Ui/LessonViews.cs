@@ -95,7 +95,9 @@ namespace PSNeuron.Ui
                 float x = r.X + r.Width * marked / Math.Max(1, n - 1);
                 using (var p = new Pen(Theme.Amber, Px(1))) g.DrawLine(p, x, r.Y, x, r.Bottom);
             }
-            Theme.Write(g, "epoch " + (at + 1).ToString("N0") + "   " + history[at].ToString("0.0000"), Theme.Mono, marked >= 0 ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
+            string where = (at + 1).ToString("N0") + "   " + history[at].ToString("0.0000");
+            if (g.MeasureString("epoch " + where, Theme.Mono).Width < Width - Px(90)) where = "epoch " + where;
+            Theme.Write(g, where, Theme.Mono, marked >= 0 ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
         }
     }
 
@@ -386,7 +388,7 @@ namespace PSNeuron.Ui
             Theme.Heading(g, "Live readings", Px(16), Px(14));
             if (names.Length == 0) return;
             bool ready = Limit > 0, odd = ready && surprises[surprises.Count - 1] > Limit;
-            string verdict = !ready ? "LEARNING" : odd ? "UNUSUAL" : "NORMAL";
+            string verdict = !ready ? "NOT TRAINED YET" : odd ? "UNUSUAL" : "NORMAL";
             Color tone = !ready ? Theme.Muted : odd ? Theme.RedText : Theme.Green;
             Theme.Write(g, verdict, Theme.Title, tone, new RectangleF(0, Px(8), Width - Px(16), Px(26)), StringAlignment.Far, StringAlignment.Center);
 

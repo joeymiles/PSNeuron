@@ -83,7 +83,7 @@ $chapters = @(
             @{ Title = 'Follow one guess through the network'
                 Setup = { if ($app.LessonName -ne 'XOR' -or -not $app.Hidden.Count) { Open-CourseLesson XOR @(4) 0.5 300; $null = $app.Net.TrainFor($app.Data, 4000, 2000); Update-Everything } else { Stop-Training } }
                 Text  = 'An answer is made by going from left to right: multiply, add, squeeze, and pass it on. Learning goes the other way. The mistake at the end is passed back from right to left, and each weight gets its share of the blame. That is called backpropagation.'
-                Task  = 'Press Walk through to follow one example.'; Spot = 'Walk'; Curve = $true
+                Task  = 'Press Follow one example.'; Spot = 'Walk'; Curve = $true
                 Done  = { $null -ne $app.Walk }; Show = { Start-Walk }
                 After = 'Read along in the card on the right. You can go on to the next chapter at any time.'
             }
@@ -124,9 +124,9 @@ $chapters = @(
             @{ Title = 'Test it instead of believing it'
                 Setup = { Open-CourseLesson Dots @(8, 8) 0.1 100 }
                 Text  = 'Why does one choice learn quickly and another crawl? You can find out by experiment: change one thing, keep the rest the same, and try several random starts so luck doesn''t fool you. The window can do that for you.'
-                Task  = 'Press Compare settings and wait for the result.'; Compare = $true
+                Task  = 'Press Compare settings on the right, and wait for the result.'; Spot = 'Compare'; Compare = $true
                 Done  = { $app.Compared }; Show = { Show-Compare }
-                After = 'This is how people really choose settings. You can also compare learning rates and network sizes, in any lesson.'
+                After = 'This is how people really choose settings. The button is there in every lesson, and also compares learning rates and network sizes.'
             }
         )
     }
@@ -141,8 +141,8 @@ $chapters = @(
             @{ Title = 'The wall is not the network, it is the examples'
                 Setup = { if ($app.LessonName -ne 'Digits') { Open-CourseLesson Digits @(24) 0.02 30; Set-DigitExamples 60; Reset-Network } }
                 Text  = 'This is called overfitting. A student who learns last year''s answers by heart has the same problem. That is why a network is always tested on examples it has never seen. The best cure is more examples, so that memorizing gets hard and finding the pattern gets easier.'
-                Task  = 'Press Use all 1,500 below the picture, then Train.'; SpotButton = 'Use all 1,500'
-                Done  = { $app.Data.Count -gt 1000 -and $app.Net.Epoch -ge 8 -and $app.Net.Accuracy($app.Test) -ge 0.88 }; Show = { Invoke-LessonButton 'Use all 1,500'; Start-Training }
+                Task  = 'Press Learn from 1,500 below the picture, then Train.'; SpotButton = 'Learn from 1,500'
+                Done  = { $app.Data.Count -gt 1000 -and $app.Net.Epoch -ge 8 -and $app.Net.Accuracy($app.Test) -ge 0.88 }; Show = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }
                 After = { "The same network now reads $(Format-Share $app.Net.Accuracy($app.Test)) of the hidden pictures. More examples did what more training could not." }
             }
             @{ Title = 'Try it with your own handwriting'
@@ -163,7 +163,7 @@ $chapters = @(
                 Text = 'If you can write the rule yourself, write the rule. A network needs many examples, can''t say why it chose an answer, and can be badly wrong about things unlike its examples. It is also just one kind of machine learning. A decision tree asks a chain of yes or no questions, and nearest neighbors looks up the most similar past cases. For ordinary tables of numbers, those are often a better first try.'
             }
             @{ Title = 'Now explore'
-                Text = 'Open any tab at the top. From here on, this space is your coach. It watches what the network is doing, says why it is going well or badly, and offers something to try. Make a mess on purpose: remove layers, use a silly learning rate, and see if you can guess what the coach will say.'
+                Text = 'Open any tab at the top. From here on, this space is your coach. It watches what the network is doing, says why it is going well or badly, and offers something to try. Change anything on the right, and it explains what you did. Make a mess on purpose, and see if you can guess what the coach will say.'
             }
         )
     }
@@ -175,7 +175,7 @@ function Get-SpotControl($Step) {
     if ($Step.SpotButton) { return $lessonButtons | Where-Object { $_.Text -eq $Step.SpotButton } | Select-Object -First 1 }
     switch ($Step.Spot) {
         'Network' { $network } 'Weights' { $weightList } 'Step' { $btnStep } 'Train' { $btnTrain } 'AddLayer' { $btnAddLayer }
-        'Walk' { $btnWalk } 'Rate' { $sldRate } 'Activation' { $cmbActivation } 'Digits' { $view.Digits }
+        'Walk' { $btnWalk } 'Compare' { $btnCompare } 'Rate' { $sldRate } 'Activation' { $cmbActivation } 'Digits' { $view.Digits }
     }
 }
 
@@ -183,12 +183,44 @@ function Start-Course([int]$Chapter = 0, [int]$Step = 0) {
     $app.Course = @{ Chapter = $Chapter; Step = $Step; Done = $false }
     Show-CourseStep
 }
+function Resume-Course { Start-Course $app.Bookmark.Chapter $app.Bookmark.Step }
 
-function Stop-Course {
+function Stop-Course([switch]$Finished) {
+    # The place is kept, so the course can go on from the same step later.
     if (-not $app.Course) { return }
     Clear-Spot
     $app.Course = $null
+    $app.Change = $null
+    if ($Finished) { $app.Bookmark = $null; $app.Finished = $true; $app.Reached = $chapters.Count; Save-Progress }
+    Update-Curve
     Update-Coach -Now
+}
+
+# ---- remembering the place between sessions ----------------------------------
+
+$progressFile = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'PSNeuron' 'progress.json' }
+
+function Save-Progress {
+    if (-not $progressFile -or $SmokeTest) { return }
+    try {
+        $null = New-Item (Split-Path $progressFile) -ItemType Directory -Force
+        @{ Chapter = $app.Bookmark.Chapter; Step = $app.Bookmark.Step; Reached = $app.Reached; Finished = $app.Finished } | ConvertTo-Json | Set-Content -LiteralPath $progressFile
+    }
+    catch { Set-Note 'Your place was not saved' "The course will start from the beginning next time. $($_.Exception.Message)" }
+}
+
+function Read-Progress {
+    if (-not $progressFile -or -not (Test-Path -LiteralPath $progressFile)) { return }
+    try {
+        $p = Get-Content -LiteralPath $progressFile -Raw | ConvertFrom-Json
+        $app.Reached = [math]::Clamp([int]$p.Reached, 0, $chapters.Count)
+        $app.Finished = [bool]$p.Finished
+        # A newer version may have other steps, so a place that no longer exists is ignored.
+        if ($null -ne $p.Chapter -and $p.Chapter -ge 0 -and $p.Chapter -lt $chapters.Count -and $p.Step -ge 0 -and $p.Step -lt $chapters[$p.Chapter].Steps.Count) {
+            $app.Bookmark = @{ Chapter = [int]$p.Chapter; Step = [int]$p.Step }
+        }
+    }
+    catch { return }
 }
 
 function Clear-Spot { if ($app.Spot) { $app.Spot.Spot = $false; $app.Spot = $null } }
@@ -202,6 +234,10 @@ function Show-CourseStep {
     $app.Seen = @{ Edge = $false; Activation = $false }
     $app.Compared = $false
     $app.Course.Done = $false
+    $app.Change = $null
+    $app.Bookmark = @{ Chapter = $app.Course.Chapter; Step = $app.Course.Step }
+    $app.Reached = [math]::Max($app.Reached, $app.Course.Chapter)
+    Save-Progress
     if ($step.Setup) { & $step.Setup }
     $app.StepEpoch = $app.Net.Epoch
     $app.Spot = Get-SpotControl $step
@@ -223,11 +259,11 @@ function Update-CourseText {
         $buttons += @{ Text = 'Skip'; Click = { Move-Course 1 } }
     }
     elseif ($last) {
-        $buttons += @{ Text = 'Finish'; Click = { Stop-Course }; Primary = $true }
-        $buttons += @{ Text = 'Second course: how a car learns to see'; Click = { Stop-Course; Show-CarCourse } }
+        $buttons += @{ Text = 'Finish'; Click = { Stop-Course -Finished }; Primary = $true }
+        $buttons += @{ Text = 'Second course: how a car learns to see'; Click = { Stop-Course -Finished; Show-CarCourse } }
     }
     else { $buttons += @{ Text = 'Next'; Click = { Move-Course 1 }; Primary = $true } }
-    if (-not $last) { $buttons += @{ Text = 'Leave the course'; Click = { Stop-Course } } }
+    if (-not $last) { $buttons += @{ Text = 'Pause course'; Click = { Stop-Course; Set-Note 'The course is paused' 'Look around as long as you like. Continue course, at the bottom, takes you back to the same step.' } } }
     Set-GuideButtons $buttons
 }
 
@@ -236,7 +272,7 @@ function Move-Course([int]$By) {
     $c.Step += $By
     if ($c.Step -ge $chapters[$c.Chapter].Steps.Count) { $c.Chapter++; $c.Step = 0 }
     elseif ($c.Step -lt 0) { $c.Chapter--; $c.Step = $chapters[$c.Chapter].Steps.Count - 1 }
-    if ($c.Chapter -ge $chapters.Count) { Stop-Course; return }
+    if ($c.Chapter -ge $chapters.Count) { Stop-Course -Finished; return }
     Show-CourseStep
 }
 
@@ -246,8 +282,9 @@ function Update-Course {
     $step = Get-CourseStep
     if ($step.Task -and -not $app.Course.Done -and (& $step.Done)) {
         $app.Course.Done = $true
+        $app.Change = $null
         Clear-Spot
         Update-CourseText
     }
-    elseif ($step.Curve) { Update-Curve }
+    elseif ($step.Curve -and -not $app.Change) { Update-Curve }
 }

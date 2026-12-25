@@ -59,6 +59,12 @@ function Get-TrainingNote {
 }
 
 $helpText = @'
+FINDING YOUR WAY
+- Courses, at the top right, has two courses. Pause whenever you like: your place is kept, and Continue course takes you back to it.
+- The tabs at the top are lessons to explore on your own. Opening one pauses the course.
+- The space at the bottom always tells you what is going on. In a course it shows the step, otherwise it is your coach. When you change a layer, a neuron, the learning rate or the activation, it explains what you did and follows the effect.
+- Compare settings, on the right, trains several choices side by side and shows which works best.
+
 WHAT YOU ARE LOOKING AT
 Circles are neurons. Lines are weights: how strongly one neuron listens to another. Red means positive and blue means negative, everywhere: a red line adds, a blue line subtracts, and thicker lines count for more. A bright red circle is saying something near 1.
 
@@ -81,7 +87,7 @@ WORDS
 - Attention: each part of the answer learns which inputs to look at, and how much.
 
 HOW TO GET BETTER RESULTS
-Change one thing at a time. If the loss jumps around, lower the learning rate. If it barely moves, raise it or give it more time. If it levels off too early, add neurons. If it does well on its examples but badly on new ones, get more examples. The coach at the bottom checks these for you, and Compare settings tries them side by side.
+Change one thing at a time. If the loss jumps around, lower the learning rate. If it barely moves, raise it or give it more time. If it levels off too early, add neurons. If it does well on its examples but badly on new ones, get more examples. The coach at the bottom checks these for you.
 
 THINGS TO TRY
 - Click a neuron, then drag its weights and watch the answer change.

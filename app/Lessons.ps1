@@ -15,7 +15,7 @@ $lessons = [ordered]@{
     }
     XOR    = @{
         Title      = 'XOR'
-        Tab        = 'XOR'
+        Tab        = 'XOR puzzle'
         Intro      = 'Say 1 when exactly one input is 1. No single straight line can split the red corners from the blue ones, so the network needs a hidden layer. Press Train.'
         Kind       = 'Classification, and the classic example of a problem one neuron can''t solve.'
         Hidden     = @(4); Activation = 'Sigmoid'; Output = 'Sigmoid'; LearningRate = 0.5
@@ -40,7 +40,7 @@ $lessons = [ordered]@{
         Hidden     = @(24); Activation = 'tanh'; Output = 'Softmax'; LearningRate = 0.02
         InputNames = $null; OutputNames = @(0..9 | ForEach-Object { "$_" }); InputPicture = 8
         View       = 'Digits'; Score = 'Unseen digits read'; RaceEpochs = 30; Sizes = @(@(), @(2), @(8), @(24))
-        Buttons    = @('Clear', 'Test digit', 'Use 60', 'Use all 1,500')
+        Buttons    = @('Clear', 'Test digit', 'Learn from 60', 'Learn from 1,500')
     }
     Health = @{
         Title      = 'Server health'
@@ -64,7 +64,7 @@ $lessons = [ordered]@{
     }
     Sine   = @{
         Title      = 'Sine wave'
-        Tab        = 'Sine'
+        Tab        = 'Sine wave'
         Intro      = 'Guess the next point of a wave from the last four. The red line feeds the network its own guesses, so small mistakes add up as it goes.'
         Kind       = 'Forecasting in its simplest form, on a pattern without any surprises.'
         Hidden     = @(6); Activation = 'tanh'; Output = 'Linear'; LearningRate = 0.05
@@ -199,6 +199,7 @@ function Update-LessonView([switch]$Full) {
                 # Surprises from before it knew anything would dwarf the rest of the chart.
                 if (-not $app.HealthLimit) { $view.Health.Clear() }
                 $app.HealthLimit = $scores[296] * 1.1
+                $view.Health.Hint = 'Pick a fault below to see it react'
             }
             $view.Health.Limit = $app.HealthLimit
             $view.Health.Show($app.Lesson.InputNames, $app.Reading, $app.Values[-1], (Get-PSNeuronSurprise $app.Net $app.Reading), $false)
@@ -225,6 +226,13 @@ function Update-LessonView([switch]$Full) {
                     })
                 $f.Network = $app.Net
                 $ahead = [double[]]@(Get-PSNeuronForecast $f -Steps ($actual.Count - $f.Series.Count + 90))
+                if ($app.Net.Epoch) {
+                    # How far off the days are that the network never saw. Remembers the best moment so far.
+                    $hidden = $actual.Count - $f.Series.Count
+                    $miss = (0..($hidden - 1) | ForEach-Object { [math]::Abs($ahead[$_] - $actual[$f.Series.Count + $_]) } | Measure-Object -Average).Average
+                    $app.Miss = $miss
+                    if (-not $app.BestMiss -or $miss -lt $app.BestMiss.Miss) { $app.BestMiss = @{ Miss = $miss; Epoch = $app.Net.Epoch } }
+                }
                 # An untrained network can shoot off the page, so the picture stops at a sensible height.
                 $span = [math]::Max($app.DiskLimit, ($actual | Measure-Object -Maximum).Maximum) * 1.3
                 $view.Series.Limit = $app.DiskLimit
@@ -243,9 +251,9 @@ function Invoke-LessonButton([string]$Name) {
         { $_ -in 'Circle', 'Moons', 'Spiral', 'Corners' } {
             Set-DotData @(Get-PSNeuronDotData -Pattern $Name)
             $app.Sample = 0
-            if ($Name -eq 'Spiral' -and ($app.Hidden | Measure-Object -Sum).Sum -lt 20) { $app.Hidden = @(10, 10) }
+            if ($Name -eq 'Spiral' -and ($app.Hidden | Measure-Object -Sum).Sum -lt 20) { $app.Hidden = @(10, 10); $grown = ' A spiral is hard, so the network grew to two hidden layers of 10.' }
             Reset-Network
-            Set-Note $Name 'New dots, fresh network. Press Train.'
+            Set-Note $Name "New dots, fresh network.$grown Press Train."
         }
         'Clear' {
             if ($app.LessonName -eq 'Digits') { $view.Digits.Clear(); Update-Sample; $view.Digits.ShowAnswer([float[]]::new(10)); return }
@@ -255,8 +263,8 @@ function Invoke-LessonButton([string]$Name) {
             Set-Note 'Empty map' 'Left-click for red dots, right-click for blue ones. You need some of each.'
         }
         'Test digit' { $app.Sample = Get-Random -Maximum $app.Test.Count; Show-TestDigit }
-        'Use 60' { Stop-Training; Set-DigitExamples 60; Reset-Network; Set-Note '60 examples' 'A fresh network that only gets to see 60 pictures. Train it, then compare how it does on pictures it has never seen.' }
-        'Use all 1,500' { Stop-Training; Set-DigitExamples 1500; Reset-Network; Set-Note '1,500 examples' 'A fresh network with all the practice pictures. The 297 test pictures stay hidden from it.' }
+        'Learn from 60' { Stop-Training; Set-DigitExamples 60; Reset-Network; Set-Note '60 examples' 'A fresh network that only gets to see 60 pictures. Train it, then compare how it does on pictures it has never seen.' }
+        'Learn from 1,500' { Stop-Training; Set-DigitExamples 1500; Reset-Network; Set-Note '1,500 examples' 'A fresh network with all the practice pictures. The 297 test pictures stay hidden from it.' }
         'Healthy' { $app.Fault = 'None'; Add-Reading; Set-Note 'Healthy' 'Readings rise and fall together, so the network can repeat them.' }
         'Runaway process' { $app.Fault = 'RunawayProcess'; Add-Reading; Set-Note 'Runaway process' 'CPU is busy although there are few requests. 72% CPU is fine on its own. The mismatch is what gives it away.' }
         'Slow replies' { $app.Fault = 'SlowReplies'; Add-Reading; Set-Note 'Slow replies' 'Replies are slow although the server is quiet. A fixed limit on reply time would miss it.' }

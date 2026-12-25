@@ -97,10 +97,18 @@ try {
         }
         Confirm-That ($app.HealthLimit -gt 0 -and $odd[0] -le 3 -and $odd[1] -ge 17 -and $odd[2] -ge 17) "Flagged $($odd -join ', ') of 20 each"
     }
-    Check 'the disk forecast gives a date' {
+    Check 'the disk forecast gives a date, and the coach notices when it trained too long' {
         Open-Lesson Disk
-        Invoke-Training-For 3
+        $null = $app.Net.TrainFor($app.Data, 1000, 20000)
+        Update-Everything
         Confirm-That ($view.Series.Hint -match 'full in about \d+ days') $view.Series.Hint
+        Confirm-That ($app.Miss -lt 3) "The hidden days are off by $($app.Miss) GB."
+        Update-Coach -Now
+        Confirm-That ($guide.Heading -ne 'It has trained for too long') 'The coach complained too early.'
+        $app.Miss = 9.0
+        Update-Coach -Now
+        Confirm-That ($guide.Heading -eq 'It has trained for too long') "The coach said: $($guide.Heading)"
+        Test-GuideFits 'the warning about training too long'
     }
     Check 'a CSV of your own can be loaded' {
         $file = [IO.Path]::GetTempFileName()
@@ -208,7 +216,7 @@ try {
                     Test-GuideFits "chapter $($c + 1), step $($s + 1), small and done"
                 }
             }
-            Confirm-That ($btnCourse.Left -gt $tabs['Sine'].Right) 'The tabs run into the Course button.'
+            Confirm-That ($btnCourse.Left -gt $tabs['Sine'].Right) 'The tabs run into the Courses button.'
             if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'small'; Stop-Course; Open-Lesson Digits; Save-Step 'small digits' }
         }
         finally { Stop-Course; $form.Size = $size }
@@ -250,6 +258,86 @@ try {
             }
         }
     }
+    Check 'every change is explained while you work, and can be undone' {
+        $pick = [PSNeuron.Ui.Slider].GetMethod('Pick', [Reflection.BindingFlags]'NonPublic,Instance')
+        $explains = { param($like)
+            Confirm-That ($app.Change -and $guide.Heading -like $like) "The guide said: $($guide.Heading)"
+            Test-GuideFits "the explanation '$($guide.Heading)'"
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step "change $like" }
+        }
+        foreach ($small in $false, $true) {
+            $size = $form.Size
+            if ($small) { $form.Size = $form.MinimumSize }
+            foreach ($key in $lessons.Keys) {
+                Open-Lesson $key
+                Invoke-Training-For 0.3
+                $was = $app.Hidden -join ','; $wasRate = $app.Net.LearningRate; $loss = $app.Net.Loss($app.Data)
+                if ($app.Hidden.Count) { Invoke-Click $btnDropLayer; & $explains 'You removed a hidden layer'; $app.Change = $null }
+                Open-Lesson $key
+                Invoke-Training-For 0.3
+                $loss = $app.Net.Loss($app.Data)
+                if ($app.Hidden.Count) {
+                    Invoke-Click $layerRows[0].More; & $explains 'You added a neuron*'
+                    Undo-Change; Invoke-Click $layerRows[0].Less; & $explains 'You removed a neuron*'; Undo-Change
+                }
+                if ($app.Hidden.Count -lt 3) { Invoke-Click $btnAddLayer; & $explains 'You added hidden layer*' }
+                Invoke-Training-For 0.3
+                Test-GuideFits "$key, while the change trains"
+                Confirm-That ($guide.Heading -like 'You added*' -or $app.Hidden.Count -eq 3) 'Training took the explanation away.'
+                if ($app.Change) { Undo-Change }
+                Confirm-That (($app.Hidden -join ',') -eq $was) "Undo left $($app.Hidden -join ',') instead of $was"
+                $pick.Invoke($sldRate, @(9)); & $explains 'You raised the learning rate*'
+                $pick.Invoke($sldRate, @(0)); & $explains 'You lowered the learning rate*'
+                Undo-Change
+                Confirm-That ([math]::Abs($app.Net.LearningRate - $wasRate) -lt 1e-6 -and [math]::Abs($sldRate.Value - $wasRate) -lt 1e-6) 'Undo left another learning rate.'
+                $cmbActivation.SelectedItem = 'ReLU'; & $explains 'You *ReLU*'
+                Undo-Change
+                Confirm-That (-not $app.Change -and $app.Net.Activation -eq $app.Lesson.Activation) 'Undo left another activation.'
+            }
+            $form.Size = $size
+        }
+    }
+    Check 'a change can be compared with what came before, and the winner taken over' {
+        Open-Lesson XOR
+        Invoke-Click $btnDropLayer
+        Complete-Race Change
+        Confirm-That ($compare.Finished -and $compare.Text.Note -like 'Your change hurt here*') $compare.Text.Note
+        Confirm-That ($compare.Use.Text -eq 'Go back to before') "The button says $($compare.Use.Text)"
+        if (Get-Command Save-Race -ErrorAction Ignore) { Save-Race 'your change' }
+        Undo-Change
+        Complete-Race Activation
+        $choice = $compare.Use.Tag
+        Confirm-That ($choice.Label -in 'tanh', 'ReLU') "It offers $($choice.Label)"
+        Use-Choice $choice
+        Confirm-That ($app.Net.Activation -eq $choice.Label -and $cmbActivation.SelectedItem -eq $choice.Label -and $app.Change) 'The winner was not taken over.'
+        Test-GuideFits 'the explanation of the winner'
+    }
+    Check 'the course can be paused anywhere and continues at the same step' {
+        $app.Reached = 1
+        Start-Course 1 2
+        Invoke-Click $btnAddLayer
+        Confirm-That ($app.Course -and $guide.Heading -like 'You added*') 'The course does not explain changes.'
+        Invoke-Click ($guideButtons | Where-Object Text -eq 'Back to the course')
+        Confirm-That ($guide.Heading -eq (Get-CourseStep).Title) 'The step did not come back.'
+        foreach ($way in { Invoke-Click ($guideButtons | Where-Object Text -eq 'Pause course') }, { Invoke-Click $tabs.Digits }) {
+            & $way
+            Confirm-That (-not $app.Course) 'The course did not pause.'
+            Test-GuideFits 'the coach during a pause'
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'paused' }
+            $back = $guideButtons | Where-Object Text -eq 'Continue course'
+            Confirm-That $back 'There is no way back.'
+            Invoke-Click $back
+            Confirm-That ($app.Course.Chapter -eq 1 -and $app.Course.Step -eq 2 -and $app.LessonName -eq 'XOR') 'It went to another step.'
+        }
+        Confirm-That ($btnCompare.Visible -and $btnCompare.Enabled) 'Compare settings is missing during the course.'
+        Stop-Course
+        Update-CourseMenu
+        Confirm-That ($courseMenu.Items[0].Text -eq 'Continue: chapter 2, step 3' -and $courseMenu.Items[2].Checked -and -not $courseMenu.Items[3].Checked) "The menu starts with $($courseMenu.Items[0].Text)"
+        $courseMenu.Items[0].PerformClick()
+        Confirm-That ($app.Course.Chapter -eq 1) 'The menu did not continue the course.'
+        Stop-Course -Finished
+        Confirm-That (-not ($guideButtons | Where-Object Text -eq 'Continue course')) 'A finished course still wants to go on.'
+    }
     Check 'the car course can be done from start to end, and its text fits' {
         New-CarWindow
         $car.Window.Opacity = 0
@@ -281,6 +369,9 @@ try {
                 @('one map', $car.BestSeparate, $m.Map.Scores[0], ($car.BestSeparate + 0.12)), @('straightening', $m.Map.Scores[1], $m.Map.Scores[2], ($m.Map.Scores[1] + 0.05)),
                 @('memory', $m.Glance.Scores[1], $m.Memory.Scores[1], ($m.Glance.Scores[1] + 0.25)))
             foreach ($f in $fixes) { Write-Host ('          {0}: {1:0.00} and {2:0.00}' -f $f[0..2]); Confirm-That ($f[2] -ge $f[3]) "The course promises more than $($f[0]) delivered." }
+            $car.Window.Close()
+            New-CarWindow
+            Confirm-That ($car.Stage -eq $carStages.Count - 1 -and -not @(Get-CarMissing).Count) 'Closing the window lost the place or the networks.'
             Confirm-That (($m.Shared.Scores | Measure-Object -Minimum).Minimum -gt 0.95) "The shared network answers $($m.Shared.Scores -join ', ')"
         }
         finally { $car.Window.Close() }

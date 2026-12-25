@@ -14,13 +14,19 @@ cd PSNeuron
 pwsh -File ./app/Start-PSNeuron.ps1
 ```
 
+You can also double-click `app/PSNeuron.cmd`. Either way the app opens in a window of its own, so you can close the terminal.
+
 The window needs Windows. The module and the example scripts also run on Linux and macOS.
 
 ## New to neural networks?
 
 You don't need to know anything beforehand. The window opens with a short course that starts with a single neuron. In each chapter you try the simplest version, see it fail, and add the one idea that gets past the problem: layers, step size, activation curves, and more examples.
 
-After that, the space at the bottom becomes a coach. It measures what your network is doing, says in plain words why it is going well or badly, and offers a fix you can try with one click. **Compare settings** trains several choices side by side from different random starts, so you can see for yourself which works better and read why.
+Pause whenever you like. The course remembers your place, even after you close the app.
+
+Change something, and the space at the bottom explains it: what a new layer, another neuron or a different learning rate does, and whether the results got better or worse since. You can undo the change, or train the old and new settings side by side.
+
+When you explore on your own, the same space is your coach. It measures what your network is doing, says in plain words why it is going well or badly, and offers a fix you can try with one click. **Compare settings** trains several choices from different random starts, so you can see for yourself which works better, read why, and take over the winner.
 
 ## How a car learns to see
 
