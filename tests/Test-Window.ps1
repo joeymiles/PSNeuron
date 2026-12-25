@@ -228,7 +228,7 @@ try {
         # Damage by hand must not be praised, and training clears the verdict again.
         Open-Lesson Neuron
         Invoke-Training-For 1
-        $app.Net.SetWeight(0, 0, 0, -10); $app.Moved = $true
+        $app.Net.SetWeight(0, 0, 0, -10); $app.Moved = 'Weights'
         Update-Everything; Update-Coach -Now
         Confirm-That ($app.Advice.State -eq 'Edited' -and $guide.Heading -like "It hasn't trained*") "The coach says $($guide.Heading)"
         Test-GuideFits 'a damaged network'
@@ -243,6 +243,15 @@ try {
         Confirm-That ($guide.Body -like '*100%*') "The coach says $($guide.Body)"
         $view.Map.GetType().GetField('DotAdded', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($view.Map).Invoke(0.5, 0.5, 0)
         Confirm-That ($guide.Body -notlike '*100%*') "The coach still says $($guide.Body)"
+        # A new dot changes no weights, and a new curve doesn't either.
+        foreach ($i in 1..12) { $view.Map.GetType().GetField('DotAdded', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($view.Map).Invoke(0.5, 0.5, 0) }
+        Confirm-That ($guide.Heading -eq "It hasn't learned from the new dots yet") "The coach says $($guide.Heading)"
+        Test-GuideFits 'new dots'
+        Update-Everything
+        $app.Moved = 'Activation'
+        Update-Coach -Now
+        Confirm-That ($app.Advice.Why -like 'The weights are the same*') "The coach says $($app.Advice.Why)"
+        Test-GuideFits 'a new curve'
     }
     Check 'an empty drawing pad and the network show the same' {
         Open-Lesson Digits

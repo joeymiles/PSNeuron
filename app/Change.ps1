@@ -116,7 +116,7 @@ function Copy-Network($Net) {
 function Get-EditStart {
     # Taken before the weights change, so that Undo has something to go back to.
     $before = Get-Setup
-    $app.Moved = -not $app.Running
+    $app.Moved = if ($app.Running) { '' } else { 'Weights' }
     $c = $app.Change
     if (-not ($c -and $c.Before.Edited -and $c.Epoch -eq $app.Net.Epoch)) { $before.Net = Copy-Network $app.Net }
     $before
@@ -175,7 +175,7 @@ function Show-NeuronChange($Before, [int]$Layer, [int]$By) {
         Show-Change Neurons $Before "You added a neuron to layer $($Layer + 1)" "Layer $($Layer + 1) now has $n neurons: $weights The answers haven't changed yet, because nothing listens to the new neuron until you train." 'Each neuron adds one more bend to what the network can draw. With too few, it can''t make the shape. Extra ones cost time and make memorizing easier.'
     }
     else {
-        Show-Change Neurons $Before "You removed a neuron from layer $($Layer + 1)" "Layer $($Layer + 1) now has $n neuron$(if ($n -ne 1) { 's' }): $weights The others keep what they learned, but have to make up for the missing one." 'Fewer neurons means simpler shapes and less to train. Take away too many, and the loss gets stuck however long you train.'
+        Show-Change Neurons $Before "You removed a neuron from layer $($Layer + 1)" "Layer $($Layer + 1) now has $n neuron$(if ($n -ne 1) { 's' }): $weights $(if ($n -eq 1) { 'It keeps what it learned, but has' } else { 'The others keep what they learned, but have' }) to make up for the missing one." 'Fewer neurons means simpler shapes and less to train. Take away too many, and the loss gets stuck however long you train.'
     }
 }
 

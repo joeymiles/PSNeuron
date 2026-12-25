@@ -80,17 +80,24 @@ function Show-Advice($Advice) {
 }
 
 function Get-EditAdvice($Advice) {
-    # The verdict goes by the training so far, which says nothing about weights changed by hand since then.
+    # The verdict goes by the training so far, which says nothing about what was changed since then.
     $h = $app.Net.LossHistory
     if (-not $app.Moved -or -not $h.Count) { return $Advice }
     $last = $h[$h.Count - 1]
     $loss = $app.Net.Loss($app.Data)
     if ($loss -le $last + 0.1 * $Advice.Checkup.GuessLoss) { return $Advice }
-    [pscustomobject]@{
-        State = 'Edited'; Title = "It hasn't trained since you changed it"; Mood = 'Plain'; Try = @(); Learned = $Advice.Learned; Checkup = $Advice.Checkup
-        Text = "The loss was $(Format-Loss $last) after training. With your change it is $(Format-Loss $loss), so the answers got worse."
-        Why = 'What it had learned is in the weights, and some of them are different now. Press Train and watch it repair them.'
+    $title = "It hasn't trained since you changed it"
+    $text = "The loss was $(Format-Loss $last) after training. With your change it is $(Format-Loss $loss), so the answers got worse."
+    $why = switch ($app.Moved) {
+        'Dots' {
+            $title = "It hasn't learned from the new dots yet"
+            $text = "The loss was $(Format-Loss $last) after training. With the new dots it is $(Format-Loss $loss), because it has never trained on them."
+            'Adding an example doesn''t change the network. Only training moves the weights, and with them the border.'
+        }
+        'Activation' { 'The weights are the same, but they were learned for another curve. Press Train and watch them adapt to this one.' }
+        default { 'What it had learned is in the weights, and some of them are different now. Press Train and watch it repair them.' }
     }
+    [pscustomobject]@{ State = 'Edited'; Title = $title; Text = $text; Why = $why; Mood = 'Plain'; Try = @(); Learned = $Advice.Learned; Checkup = $Advice.Checkup }
 }
 
 function Watch-Unseen {

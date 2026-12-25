@@ -23,7 +23,7 @@ function Px([double]$v) { $theme::Px($v) }
 $app = @{
     LessonName = $null; Lesson = $null; Net = $null; Data = $null; Test = $null; Hidden = @(); Sample = 0; Values = $null
     Running = $false; Owed = 0.0; Frame = 0; Clock = [Diagnostics.Stopwatch]::StartNew(); LastTick = 0.0; Rate = 0.0
-    Classic = $null; Order = $null; Position = 0; Touched = $false; Moved = $false; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
+    Classic = $null; Order = $null; Position = 0; Touched = $false; Moved = ''; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
     BestUnseen = $null; Unseen = 0.0; Text = $null; TextLesson = $null; Writing = 0; Wrote = $false; Reports = $null; Report = $null; Other = -1; Places = $null; Own = $null; Shown = $null; Change = $null; Bookmark = $null; Reached = 0; Finished = $false; Course = $null; Seen = @{}; Compared = $false; Spot = $null; StepEpoch = 0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
     OldButtons = [Collections.Generic.List[object]]::new()
 }
@@ -109,7 +109,7 @@ $cmbActivation = New-Choice @('Sigmoid', 'tanh', 'ReLU') {
     if ($app.Loading) { return }
     $before = Get-Setup
     $app.Net.Activation = $cmbActivation.SelectedItem
-    $app.Moved = $true
+    if ($app.Moved -ne 'Weights') { $app.Moved = 'Activation' }
     $app.Classic = $null
     $app.Seen.Activation = $true
     Update-Everything
@@ -307,7 +307,7 @@ function Use-Network($Net) {
     $app.Classic = $null
     $app.Order = $null
     $app.Touched = $false
-    $app.Moved = $false
+    $app.Moved = ''
     $app.Predict = [Delegate]::CreateDelegate([Func[float[], float[]]], $Net, 'Predict')
     $network.InputNames = $app.Lesson.InputNames
     $network.OutputNames = $app.Lesson.OutputNames
@@ -355,7 +355,7 @@ function Set-Neurons([int]$Layer, [int]$By) {
     $hidden = [int[]]@($app.Hidden)
     $hidden[$Layer] += $By
     if ($By -gt 0) { Set-HiddenLayers $hidden 'Added a neuron' 'Nothing listens to it yet, so the answers are the same as before. Train to put it to work.' }
-    else { Set-HiddenLayers $hidden 'Removed a neuron' 'The others keep their weights, but may need more training to make up for it.' }
+    else { Set-HiddenLayers $hidden 'Removed a neuron' 'What is left keeps its weights, but may need more training to make up for it.' }
 }
 
 function Switch-Lesson([string]$Name) {
@@ -405,7 +405,7 @@ function Start-Training {
     if (-not $app.Data) { Set-Note 'Nothing to learn from' 'Add some dots first.'; return }
     Stop-Walk
     $app.Running = $true
-    $app.Moved = $false
+    $app.Moved = ''
     $app.Owed = 1
     $app.LastTick = $app.Clock.Elapsed.TotalSeconds
     $app.RateFrom = @($app.LastTick, $app.Net.Epoch)
@@ -460,7 +460,7 @@ function Invoke-Step {
     if ($app.Running) { return }
     if (-not $app.Data) { Set-Note 'Nothing to learn from' 'Add some dots first.'; return }
     Stop-Walk
-    $app.Moved = $false
+    $app.Moved = ''
     $before = $app.Net.Loss($app.Data)
     $form.Cursor = 'WaitCursor'
     $null = Invoke-Training 1 ([double]::MaxValue)
@@ -637,7 +637,7 @@ $view.Map.add_DotAdded({
         $app.Data = New-PSNeuronDataset -Rows $app.Dots.ToArray() -InputCount 2
         $app.Order = $null
         $app.Change = $null
-        $app.Moved = $true
+        if (-not $app.Moved) { $app.Moved = 'Dots' }
         Update-LessonView
         Update-Stats
         Update-Coach -Now
