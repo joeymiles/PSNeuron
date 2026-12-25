@@ -24,6 +24,21 @@ function Invoke-Training-For([double]$Seconds) {
     Stop-Training
 }
 
+function Test-GuideFits([string]$Name) {
+    $g = $guide.CreateGraphics()
+    try { Confirm-That ($guide.TextHeight($g) -le $guide.TextRoom) "The text of $Name needs $([int]$guide.TextHeight($g)) pixels and has $($guide.TextRoom)." }
+    finally { $g.Dispose() }
+    $right = ($guideButtons | ForEach-Object Right | Measure-Object -Maximum).Maximum
+    Confirm-That ($right -le $guide.Width) "The buttons of $Name do not fit."
+}
+function Complete-Race([string]$By) {
+    # The comparison without opening its window, which would wait for someone to close it.
+    New-CompareWindow
+    Start-Race $By
+    $end = $app.Clock.Elapsed.TotalSeconds + 40
+    while ($compare.Race -and -not $compare.Finished -and $app.Clock.Elapsed.TotalSeconds -lt $end) { Update-Race }
+}
+
 $form.Opacity = 0
 $form.ShowInTaskbar = $false
 $form.Show()
@@ -45,7 +60,7 @@ try {
         $press = [Reflection.BindingFlags]'NonPublic,Instance'
         $d = $view.Digits
         $side = [math]::Min($d.Width - (Px 32), $d.Height - (Px 238)); $left = ($d.Width - $side) / 2; $top = Px 38
-        $points = @((0.25, 0.12), (0.5, 0.12), (0.75, 0.12), (0.65, 0.3), (0.55, 0.5), (0.48, 0.7), (0.42, 0.9))
+        $points = @((0.25, 0.15), (0.5, 0.14), (0.78, 0.13), (0.68, 0.35), (0.58, 0.55), (0.48, 0.75), (0.4, 0.92))
         for ($i = 0; $i -lt $points.Count; $i++) {
             $e = [Windows.Forms.MouseEventArgs]::new('Left', 1, [int]($left + $side * $points[$i][0]), [int]($top + $side * $points[$i][1]), 0)
             [PSNeuron.Ui.DigitView].GetMethod($(if ($i) { 'OnMouseMove' } else { 'OnMouseDown' }), $press).Invoke($d, @(, $e))
@@ -137,11 +152,85 @@ try {
         Invoke-Training-For 1
         Confirm-That ($app.Net.Accuracy($app.Data) -eq 1) 'Could not separate four dots.'
     }
-    Check 'a runaway learning rate is caught' {
+    Check 'a runaway learning rate is caught and explained' {
         Open-Lesson Sine
-        $sldRate.Value = 5; $app.Net.LearningRate = 5
+        Set-Rate 5
         Invoke-Training-For 1
         Confirm-That (-not [double]::IsNaN($app.Net.Loss($app.Data))) 'The network was left broken.'
+        Set-Rate 5; Start-Training
+        foreach ($i in 1..30) { if ($app.Running) { Invoke-Frame } }
+        Confirm-That ($app.Advice.State -eq 'BlewUp') "The coach said: $($app.Advice.Title)"
+    }
+    Check 'the coach spots a missing hidden layer, and its button fixes it' {
+        Open-Lesson Dots
+        $app.Hidden = @(); Reset-Network
+        Invoke-Training-For 2
+        Confirm-That ($app.Advice.State -eq 'NoHidden' -and $guide.Heading -eq $app.Advice.Title) "The coach said: $($guide.Heading)"
+        Test-GuideFits 'NoHidden'
+        Invoke-Click $guideButtons[0]
+        Confirm-That ($app.Running -and $app.Hidden.Count -eq 1) 'The button did nothing.'
+        Invoke-Training-For 3
+        Confirm-That ($app.Advice.Mood -eq 'Good') "Then the coach said: $($guide.Heading)"
+    }
+    Check 'every lesson introduction fits' {
+        foreach ($key in $lessons.Keys) { Open-Lesson $key; Test-GuideFits $key }
+    }
+    Check 'everything still fits in the smallest window' {
+        $size = $form.Size
+        $form.Size = $form.MinimumSize
+        try {
+            foreach ($key in $lessons.Keys) { Open-Lesson $key; Test-GuideFits "$key, small" }
+            for ($c = 0; $c -lt $chapters.Count; $c++) {
+                for ($s = 0; $s -lt $chapters[$c].Steps.Count; $s++) {
+                    Start-Course $c $s
+                    Test-GuideFits "chapter $($c + 1), step $($s + 1), small"
+                    if (-not (Get-CourseStep).Task) { continue }
+                    $app.Course.Done = $true
+                    Update-CourseText
+                    Test-GuideFits "chapter $($c + 1), step $($s + 1), small and done"
+                }
+            }
+            Confirm-That ($btnCourse.Left -gt $tabs['Sine'].Right) 'The tabs run into the Course button.'
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'small'; Stop-Course; Open-Lesson Digits; Save-Step 'small digits' }
+        }
+        finally { Stop-Course; $form.Size = $size }
+    }
+    Check 'every step of the course can be done, and its text fits' {
+        Start-Course
+        $count = ($chapters | ForEach-Object { $_.Steps.Count } | Measure-Object -Sum).Sum
+        for ($n = 1; $n -le $count; $n++) {
+            $step = Get-CourseStep
+            $name = "chapter $($app.Course.Chapter + 1), step $($app.Course.Step + 1)"
+            Test-GuideFits $name
+            if ($step.Task) {
+                foreach ($i in 1..5) { Invoke-Frame }
+                Confirm-That (-not $app.Course.Done) "$name was done before it started."
+                if ($step.Spot -or $step.SpotButton) { Confirm-That $app.Spot "$name points at nothing." }
+                if ($step.Compare) { Complete-Race Activation } else { & $step.Show }
+                $end = $app.Clock.Elapsed.TotalSeconds + 25
+                while (-not $app.Course.Done -and $app.Clock.Elapsed.TotalSeconds -lt $end) {
+                    # Training at full speed saves time here. The learner sees it slower.
+                    if ($app.Running) { $sldSpeed.Value = 1e9 }
+                    Invoke-Frame
+                }
+                Confirm-That $app.Course.Done "$name could not be finished: $($step.Title)"
+                Test-GuideFits "$name, when done"
+            }
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step $name }
+            Move-Course 1
+        }
+        Confirm-That (-not $app.Course) 'The course did not end.'
+    }
+    Check 'the comparison finishes and tells a story for every setting' {
+        foreach ($key in 'Dots', 'Digits', 'Health') {
+            Open-Lesson $key
+            foreach ($by in 'Activation', 'LearningRate', 'Size') {
+                Complete-Race $by
+                Confirm-That ($compare.Finished -and $compare.Results.Count -ge 3 -and $compare.Text.Note -match 'Why:') "$key $by did not finish."
+                Confirm-That (Test-Drawing $compare.View) "$key $by drew nothing."
+                if (Get-Command Save-Race -ErrorAction Ignore) { Save-Race "$key $by" }
+            }
+        }
     }
 }
 finally { $form.Close() }

@@ -31,7 +31,7 @@ namespace PSNeuron.Ui
 
         /// <summary>1 at normal size, 2 on a screen set to 200%.</summary>
         public static float Scale = 1f;
-        public static Font Body, Small, Bold, Mono, MonoSmall, Title, Huge;
+        public static Font Body, Small, Bold, Mono, MonoSmall, Title, Huge, Lead;
 
         public static int Px(double v) { return (int)Math.Round(v * Scale); }
 
@@ -43,6 +43,7 @@ namespace PSNeuron.Ui
             Body = Make(ui, 13, FontStyle.Regular);
             Small = Make(ui, 12, FontStyle.Regular);
             Bold = Make(ui, 13, FontStyle.Bold);
+            Lead = Make(ui, 16, FontStyle.Bold);
             Mono = Make(mono, 13, FontStyle.Regular);
             MonoSmall = Make(mono, 11, FontStyle.Regular);
             Title = Make(mono, 17, FontStyle.Bold);
@@ -155,9 +156,21 @@ namespace PSNeuron.Ui
             if (Width < 10 || Height < 10) return;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Theme.Quality(e.Graphics);
-            Draw(e.Graphics);
+            DrawAll(e.Graphics);
             DrawTime = clock.Elapsed.TotalMilliseconds;
         }
+
+        void DrawAll(Graphics g)
+        {
+            Draw(g);
+            if (!spot) return;
+            using (var path = Theme.Round(new RectangleF(Px(1), Px(1), Width - Px(3), Height - Px(3)), Px(6)))
+            using (var p = new Pen(Theme.Amber, Px(2.5))) g.DrawPath(p, path);
+        }
+
+        bool spot;
+        /// <summary>Puts an amber frame around the control, to point a learner at it.</summary>
+        public bool Spot { get { return spot; } set { if (spot != value) { spot = value; Invalidate(); } } }
 
         /// <summary>Milliseconds the last redraw took.</summary>
         public double DrawTime { get; private set; }
@@ -168,7 +181,7 @@ namespace PSNeuron.Ui
         public Bitmap Snapshot()
         {
             var b = new Bitmap(Math.Max(10, Width), Math.Max(10, Height));
-            using (var g = Graphics.FromImage(b)) { g.Clear(BackColor); Theme.Quality(g); Draw(g); }
+            using (var g = Graphics.FromImage(b)) { g.Clear(BackColor); Theme.Quality(g); DrawAll(g); }
             return b;
         }
     }
@@ -540,7 +553,7 @@ namespace PSNeuron.Ui
                 using (var p = new Pen(Theme.LineStrong, Px(2))) g.DrawLine(p, bar.X, y, bar.Right, y);
                 using (var p = new Pen(weights[i] >= 0 ? Theme.Red : Theme.Blue, Px(4))) g.DrawLine(p, mid, y, x, y);
                 using (var b = new SolidBrush(Theme.Text)) g.FillEllipse(b, x - Px(5), y - Px(5), Px(10), Px(10));
-                Theme.Write(g, weights[i].ToString("0.000", CultureInfo.CurrentCulture), Theme.Mono, Theme.Text, new RectangleF(bar.Right, bar.Y, Width - bar.Right - Px(8), RowHeight), StringAlignment.Far, StringAlignment.Center);
+                Theme.Write(g, weights[i].ToString(Math.Abs(weights[i]) < 10 ? "0.000" : "0.0", CultureInfo.CurrentCulture), Theme.Mono, Theme.Text, new RectangleF(bar.Right, bar.Y, Width - bar.Right - Px(8), RowHeight), StringAlignment.Far, StringAlignment.Center);
             }
             if (names.Length > Shown)
             {
@@ -558,6 +571,8 @@ namespace PSNeuron.Ui
         public string Note { get { return note; } set { note = value ?? ""; AccessibleName = note; Invalidate(); } }
         public Color Edge { get { return edge; } set { edge = value; Invalidate(); } }
         public string Heading { get; set; }
+        public Font TextFont { get; set; }
+        public NoteCard() { TextFont = Theme.Small; }
 
         protected override void Draw(Graphics g)
         {
@@ -571,7 +586,7 @@ namespace PSNeuron.Ui
                 Theme.Write(g, Heading, Theme.Bold, Theme.Text, new RectangleF(Px(12), y, Width - Px(20), Px(20)), StringAlignment.Near, StringAlignment.Near);
                 y += Px(22);
             }
-            Theme.Write(g, note, Theme.Small, Theme.Text2, new RectangleF(Px(12), y, Width - Px(20), Height - y - Px(4)), StringAlignment.Near, StringAlignment.Near);
+            Theme.Write(g, note, TextFont, Theme.Text2, new RectangleF(Px(12), y, Width - Px(20), Height - y - Px(4)), StringAlignment.Near, StringAlignment.Near);
         }
     }
 

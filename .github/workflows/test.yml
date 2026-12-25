@@ -19,6 +19,9 @@ jobs:
       - name: Engines, commands and lessons
         shell: pwsh
         run: ./tests/Test-PSNeuron.ps1
+      - name: The coach's advice, on real training runs
+        shell: pwsh
+        run: ./tests/Test-Advice.ps1
       - name: Example scripts
         shell: pwsh
         run: |

@@ -16,16 +16,23 @@ pwsh -File ./app/Start-PSNeuron.ps1
 
 The window needs Windows. The module and the example scripts also run on Linux and macOS.
 
-## Six lessons
+## New to neural networks?
+
+You don't need to know anything beforehand. The window opens with a short course that starts with a single neuron. In each chapter you try the simplest version, see it fail, and add the one idea that gets past the problem: layers, step size, activation curves, and more examples.
+
+After that, the space at the bottom becomes a coach. It measures what your network is doing, says in plain words why it is going well or badly, and offers a fix you can try with one click. **Compare settings** trains several choices side by side from different random starts, so you can see for yourself which works better and read why.
+
+## Seven lessons
 
 | Lesson | What you see |
 |--------|--------------|
+| **One neuron** | What a neuron is, and how it learns to draw a line |
 | **XOR** | Why a network needs a hidden layer |
 | **Decision map** | A border bending around dots you place yourself |
 | **Digits** | Draw a number and see if the network can read it |
 | **Server health** | A network that learns what normal looks like and notices when it changes |
 | **Disk forecast** | When a disk will be full, from the sample or your own CSV |
-| **Sine wave** | Guessing what comes next, one step at a time |
+| **Sine** | Guessing what comes next, one step at a time |
 
 In every lesson you can click a neuron to change its weights, add or remove neurons and layers, and walk one example through the network step by step.
 
@@ -39,6 +46,8 @@ $net  = New-PSNeuronNetwork -Inputs 2 -Hidden 4 -Outputs 1 -LearningRate 0.5
 
 Invoke-PSNeuronTraining $net $data -Epochs 5000
 Get-PSNeuronPrediction $net 0, 1        # close to 1
+
+Get-PSNeuronAdvice $net $data          # how it went, why, and what to try
 
 Export-PSNeuronNetwork $net ./xor.json  # and Import-PSNeuronNetwork to load it again
 ```

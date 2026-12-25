@@ -1,58 +1,75 @@
 # The lessons. Each one says what network to start with, where its data comes from,
 # and what to show beside the network.
 
+# RaceEpochs and Sizes are what the comparison window uses.
+
 $lessons = [ordered]@{
+    Neuron = @{
+        Title      = 'One neuron'
+        Tab        = 'One neuron'
+        Intro      = 'Which servers need attention? Each dot is a made-up server: further right is busier, further up has more errors. One neuron can learn where to draw the line.'
+        Kind       = 'This is classification: sorting things into groups.'
+        Hidden     = @(); Activation = 'tanh'; Output = 'Sigmoid'; LearningRate = 0.5
+        InputNames = @('load', 'errors'); OutputNames = @('alert?')
+        View       = 'Map'; Score = 'Accuracy'; RaceEpochs = 300; Sizes = @(@(), @(2), @(8))
+    }
     XOR    = @{
         Title      = 'XOR'
         Tab        = 'XOR'
         Intro      = 'Say 1 when exactly one input is 1. No single straight line can split the red corners from the blue ones, so the network needs a hidden layer. Press Train.'
+        Kind       = 'Classification, and the classic example of a problem one neuron can''t solve.'
         Hidden     = @(4); Activation = 'Sigmoid'; Output = 'Sigmoid'; LearningRate = 0.5
         InputNames = @('input A', 'input B'); OutputNames = @('answer')
-        View       = 'Map'; Score = 'Accuracy'
+        View       = 'Map'; Score = 'Accuracy'; RaceEpochs = 3000; Sizes = @(@(), @(2), @(4), @(8))
     }
     Dots   = @{
         Title      = 'Decision map'
         Tab        = 'Decision map'
         Intro      = 'Separate two colours of dots. Pick a pattern, or left-click for a red dot and right-click for a blue one. Then train and watch the border bend to fit.'
+        Kind       = 'Classification again. Spam filters and medical screening work the same way, with more inputs than two.'
         Hidden     = @(8, 8); Activation = 'tanh'; Output = 'Sigmoid'; LearningRate = 0.1
         InputNames = @('across', 'up'); OutputNames = @('red?')
-        View       = 'Map'; Score = 'Accuracy'
+        View       = 'Map'; Score = 'Accuracy'; RaceEpochs = 600; Sizes = @(@(), @(2), @(8), @(8, 8))
         Buttons    = @('Circle', 'Moons', 'Spiral', 'Corners', 'Clear')
     }
     Digits = @{
         Title      = 'Handwritten digits'
         Tab        = 'Digits'
         Intro      = 'Learn to read numbers from 1,500 real handwritten examples. Train for a few seconds, then draw your own digit. The score uses 297 digits it has never seen.'
+        Kind       = 'Image recognition. Banks and post offices used networks like this early on to read checks and addresses.'
         Hidden     = @(24); Activation = 'tanh'; Output = 'Softmax'; LearningRate = 0.02
         InputNames = $null; OutputNames = @(0..9 | ForEach-Object { "$_" }); InputPicture = 8
-        View       = 'Digits'; Score = 'Unseen digits read'
-        Buttons    = @('Clear', 'Show a test digit')
+        View       = 'Digits'; Score = 'Unseen digits read'; RaceEpochs = 30; Sizes = @(@(), @(2), @(8), @(24))
+        Buttons    = @('Clear', 'Test digit', 'Use 60', 'Use all 1,500')
     }
     Health = @{
         Title      = 'Server health'
         Tab        = 'Server health'
         Intro      = 'Learn what normal looks like, then notice when it changes. The network squeezes six readings through two neurons and tries to repeat them. When it can''t, something is odd. The readings are made up.'
+        Kind       = 'This is anomaly detection. The same idea is used to notice card fraud and failing machines.'
         Hidden     = @(8, 2, 8); Activation = 'tanh'; Output = 'Sigmoid'; LearningRate = 0.1
         InputNames = @('CPU', 'memory', 'disk', 'network', 'requests', 'reply time'); OutputNames = @('CPU', 'memory', 'disk', 'network', 'requests', 'reply time')
-        View       = 'Health'; Score = $null
+        View       = 'Health'; Score = $null; RaceEpochs = 60; Sizes = @(@(8, 1, 8), @(8, 2, 8), @(8, 4, 8))
         Buttons    = @('Healthy', 'Runaway process', 'Slow replies')
     }
     Disk   = @{
         Title      = 'Disk space forecast'
         Tab        = 'Disk forecast'
         Intro      = 'When will the disk be full? The network learns the daily changes from the past, then rolls forward. The last days are hidden from it, so you can see how good the guess was. The sample is made up; load your own CSV to try real numbers.'
+        Kind       = 'This is forecasting: predicting a number instead of picking a group.'
         Hidden     = @(8); Activation = 'tanh'; Output = 'Linear'; LearningRate = 0.01
         InputNames = @(7..1 | ForEach-Object { "$_ ago" }); OutputNames = @('next')
-        View       = 'Series'; Score = $null
+        View       = 'Series'; Score = $null; RaceEpochs = 200; Sizes = @(@(), @(2), @(8), @(16))
         Buttons    = @('Load CSV...', 'Disk size...')
     }
     Sine   = @{
         Title      = 'Sine wave'
-        Tab        = 'Sine wave'
+        Tab        = 'Sine'
         Intro      = 'Guess the next point of a wave from the last four. The red line feeds the network its own guesses, so small mistakes add up as it goes.'
+        Kind       = 'Forecasting in its simplest form, on a pattern without any surprises.'
         Hidden     = @(6); Activation = 'tanh'; Output = 'Linear'; LearningRate = 0.05
         InputNames = @('4 ago', '3 ago', '2 ago', '1 ago'); OutputNames = @('next')
-        View       = 'Series'; Score = $null
+        View       = 'Series'; Score = $null; RaceEpochs = 200; Sizes = @(@(), @(2), @(6))
     }
 }
 
@@ -99,6 +116,7 @@ function Initialize-LessonData {
     $app.Test = $null
     $app.Sample = 0
     switch ($app.LessonName) {
+        'Neuron' { Set-DotData @(Get-PSNeuronAlertData) }
         'XOR' { Set-DotData @(Get-PSNeuronXorData) }
         'Dots' { Set-DotData @(Get-PSNeuronDotData -Pattern Circle) }
         'Digits' {
@@ -122,6 +140,12 @@ function Initialize-LessonData {
             $app.Data = New-PSNeuronDataset -Rows $app.SineRows -InputCount 4
         }
     }
+}
+
+function Set-DigitExamples([int]$Count) {
+    # Fewer examples make it easy to see a network memorize instead of learn.
+    $app.Data = if ($Count -lt $app.DigitData.Train.Count) { $app.DigitData.Train.Slice(0, $Count) } else { $app.DigitData.Train }
+    $app.Order = $null
 }
 
 function Get-SampleInput {
@@ -230,7 +254,9 @@ function Invoke-LessonButton([string]$Name) {
             Update-Everything
             Set-Note 'Empty map' 'Left-click for red dots, right-click for blue ones. You need some of each.'
         }
-        'Show a test digit' { $app.Sample = Get-Random -Maximum $app.Test.Count; Show-TestDigit }
+        'Test digit' { $app.Sample = Get-Random -Maximum $app.Test.Count; Show-TestDigit }
+        'Use 60' { Stop-Training; Set-DigitExamples 60; Reset-Network; Set-Note '60 examples' 'A fresh network that only gets to see 60 pictures. Train it, then compare how it does on pictures it has never seen.' }
+        'Use all 1,500' { Stop-Training; Set-DigitExamples 1500; Reset-Network; Set-Note '1,500 examples' 'A fresh network with all the practice pictures. The 297 test pictures stay hidden from it.' }
         'Healthy' { $app.Fault = 'None'; Add-Reading; Set-Note 'Healthy' 'Readings rise and fall together, so the network can repeat them.' }
         'Runaway process' { $app.Fault = 'RunawayProcess'; Add-Reading; Set-Note 'Runaway process' 'CPU is busy although there are few requests. 72% CPU is fine on its own. The mismatch is what gives it away.' }
         'Slow replies' { $app.Fault = 'SlowReplies'; Add-Reading; Set-Note 'Slow replies' 'Replies are slow although the server is quiet. A fixed limit on reply time would miss it.' }

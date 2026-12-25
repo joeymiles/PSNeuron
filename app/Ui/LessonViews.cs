@@ -14,7 +14,7 @@ namespace PSNeuron.Ui
     /// <summary>Loss over time. Click or drag to read a value.</summary>
     public sealed class LossView : Canvas
     {
-        double[] history = new double[0];
+        double[] history = new double[0], earlier = new double[0];
         int marked = -1;
         public string Label { get; set; }
 
@@ -26,6 +26,14 @@ namespace PSNeuron.Ui
             if (marked >= history.Length) marked = -1;
             Invalidate();
         }
+
+        /// <summary>Keeps the current line as a grey one, so the next run can be compared with it.</summary>
+        public void KeepAsEarlier()
+        {
+            if (history.Length < 10 || history.Any(v => double.IsNaN(v) || double.IsInfinity(v))) return;
+            earlier = history;
+        }
+        public void ForgetEarlier() { earlier = new double[0]; Invalidate(); }
 
         RectangleF Plot { get { return new RectangleF(Px(16), Px(36), Math.Max(1, Width - Px(32)), Math.Max(1, Height - Px(48))); } }
 
@@ -44,11 +52,24 @@ namespace PSNeuron.Ui
             Theme.Heading(g, Label, Px(16), Px(12));
             if (history.Length == 0)
             {
-                Theme.Write(g, "Press Train to see how wrong the guesses are, epoch by epoch", Theme.Small, Theme.Muted, new RectangleF(0, Px(20), Width, Height - Px(20)), StringAlignment.Center, StringAlignment.Center);
+                Theme.Write(g, "How wrong the guesses are.\nPress Train to see it fall.", Theme.Small, Theme.Muted, new RectangleF(0, Px(20), Width, Height - Px(20)), StringAlignment.Center, StringAlignment.Center);
                 return;
             }
             var r = Plot;
-            double top = Math.Max(1e-9, history.Max());
+            double top = Math.Max(1e-9, Math.Max(history.Max(), earlier.Length > 0 ? earlier.Max() : 0));
+            if (earlier.Length > 1)
+            {
+                // Both lines share one scale, so the same epoch sits at the same place. A longer earlier run is cut off.
+                int shown = Math.Min(earlier.Length, Math.Max(history.Length, 2)), dots = Math.Min(shown, Math.Max(2, (int)r.Width / 2));
+                var old = new PointF[dots];
+                for (int k = 0; k < dots; k++)
+                {
+                    int i = (int)((long)k * (shown - 1) / (dots - 1));
+                    old[k] = new PointF(r.X + r.Width * i / Math.Max(1, history.Length - 1), r.Bottom - (float)(earlier[i] / top) * r.Height);
+                }
+                using (var p = new Pen(Theme.Muted, Px(1.5)) { DashStyle = DashStyle.Dash }) g.DrawLines(p, old);
+                Theme.Write(g, "grey: the run before", Theme.MonoSmall, Theme.Muted, new RectangleF(r.X, r.Y - Px(2), r.Width, Px(16)), StringAlignment.Far, StringAlignment.Near);
+            }
             int n = history.Length, points = Math.Min(n, Math.Max(2, (int)r.Width / 2));
             var line = new PointF[points];
             for (int k = 0; k < points; k++)
@@ -74,7 +95,7 @@ namespace PSNeuron.Ui
                 float x = r.X + r.Width * marked / Math.Max(1, n - 1);
                 using (var p = new Pen(Theme.Amber, Px(1))) g.DrawLine(p, x, r.Y, x, r.Bottom);
             }
-            Theme.Write(g, "epoch " + (at + 1).ToString("N0") + "   " + history[at].ToString("0.000000"), Theme.Mono, marked >= 0 ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
+            Theme.Write(g, "epoch " + (at + 1).ToString("N0") + "   " + history[at].ToString("0.0000"), Theme.Mono, marked >= 0 ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
         }
     }
 
@@ -265,6 +286,14 @@ namespace PSNeuron.Ui
         public void Clear() { strokes.Clear(); sample = null; answer = new float[10]; Invalidate(); }
         public void ShowSample(float[] pixels) { strokes.Clear(); sample = pixels; Invalidate(); }
         public void ShowAnswer(float[] shares) { answer = shares; Invalidate(); }
+
+        /// <summary>Draws an ordinary 7, for the course.</summary>
+        public void DrawSeven()
+        {
+            Clear();
+            strokes.Add(new List<float> { 0.25f, 0.15f, 0.5f, 0.14f, 0.78f, 0.13f, 0.68f, 0.35f, 0.58f, 0.55f, 0.48f, 0.75f, 0.4f, 0.92f });
+            if (Drawn != null) Drawn(this, EventArgs.Empty);
+        }
 
         void Add(MouseEventArgs e)
         {

@@ -9,14 +9,16 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('XOR', 'Dots', 'Digits', 'Health', 'Disk', 'Sine')] [string]$Lesson = 'XOR',
+    # Opens this lesson. Without it, the beginner course starts.
+    [ValidateSet('Neuron', 'XOR', 'Dots', 'Digits', 'Health', 'Disk', 'Sine')] [string]$Lesson,
     # Opens every lesson, trains it, checks the results and exits. Used by the automated tests.
     [switch]$SmokeTest
 )
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The window needs Windows. The PSNeuron module and the examples folder also work on Linux and macOS.' }
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
-    $again = @('-NoProfile', '-STA', '-File', $PSCommandPath, '-Lesson', $Lesson)
+    $again = @('-NoProfile', '-STA', '-File', $PSCommandPath)
+    if ($Lesson) { $again += '-Lesson', $Lesson }
     if ($SmokeTest) { $again += '-SmokeTest' }
     & (Get-Process -Id $PID).Path @again
     exit $LASTEXITCODE
@@ -44,9 +46,13 @@ $app = @{
     LessonName = $null; Lesson = $null; Net = $null; Data = $null; Test = $null; Hidden = @(); Sample = 0; Values = $null
     Running = $false; Owed = 0.0; Frame = 0; Clock = [Diagnostics.Stopwatch]::StartNew(); LastTick = 0.0; Rate = 0.0
     Classic = $null; Order = $null; Position = 0; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
+    Course = $null; Seen = @{}; Compared = $false; Spot = $null; StepEpoch = 0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
+    OldButtons = [Collections.Generic.List[object]]::new()
 }
 . (Join-Path $PSScriptRoot 'Lessons.ps1')
 . (Join-Path $PSScriptRoot 'Explain.ps1')
+. (Join-Path $PSScriptRoot 'Coach.ps1')
+. (Join-Path $PSScriptRoot 'Course.ps1')
 
 # ---- window ----------------------------------------------------------------
 
@@ -70,6 +76,7 @@ function New-Label([string]$Text, $Parent, $Font = $theme::Small, $Color = $them
     $Parent.Controls.Add($l)
     $l
 }
+function Invoke-Button($Button) { [Windows.Forms.Control].GetMethod('OnClick', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($Button, @(, [EventArgs]::Empty)) }
 function New-Choice([string[]]$Items, [scriptblock]$OnChange, $Parent, [string]$Name) {
     $c = [PSNeuron.Ui.Choice]@{ Items = $Items; AccessibleName = $Name }
     $c.add_SelectedIndexChanged($OnChange)
@@ -81,9 +88,10 @@ $header = [PSNeuron.Ui.Header]::new()
 $form.Controls.Add($header)
 $tabs = [ordered]@{}
 foreach ($name in $lessons.Keys) {
-    $tabs[$name] = New-Button $lessons[$name].Tab { Open-Lesson $this.Tag } $header -Tab
+    $tabs[$name] = New-Button $lessons[$name].Tab { if ($app.Course) { Stop-Course }; Open-Lesson $this.Tag } $header -Tab
     $tabs[$name].Tag = $name
 }
+$btnCourse = New-Button 'Course' { Show-CourseMenu } $header
 $btnHelp = New-Button 'Help' { Show-Help } $header
 
 $network = [PSNeuron.Ui.NetworkView]@{ AccessibleName = 'Network' }
@@ -93,7 +101,9 @@ $view = @{
     Digits = [PSNeuron.Ui.DigitView]::new(); Health = [PSNeuron.Ui.HealthView]::new()
 }
 $stage = [Windows.Forms.Panel]@{ BackColor = $theme::Surface }
-$form.Controls.AddRange(@($network, $lossView, $stage))
+$guide = [PSNeuron.Ui.GuidePanel]::new()
+$guideButtons = [Collections.Generic.List[object]]::new()
+$form.Controls.AddRange(@($network, $lossView, $stage, $guide))
 foreach ($v in $view.Values) { $v.Visible = $false; $stage.Controls.Add($v) }
 $lessonButtons = [Collections.Generic.List[object]]::new()
 
@@ -107,13 +117,19 @@ $sldSpeed = [PSNeuron.Ui.Slider]@{ Caption = 'Speed (epochs per second)'; Format
 $sldRate = [PSNeuron.Ui.Slider]@{ Caption = 'Learning rate'; Steps = [double[]](0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5); Value = 0.5; AccessibleName = 'Learning rate' }
 $side.Controls.AddRange(@($sldSpeed, $sldRate))
 $sldSpeed.add_ValueChanged({ Update-SpeedFormat })
-$sldRate.add_ValueChanged({ $app.Net.LearningRate = $sldRate.Value; $app.Classic = $null })
+$sldRate.add_ValueChanged({
+        $app.Net.LearningRate = $sldRate.Value
+        $app.Classic = $null
+        Set-Note "Learning rate $($sldRate.Value)" 'This sets how far each correction moves the weights. Too small and learning takes forever. Too big and it steps over the answer. It works from the next epoch on.'
+    })
 $lblActivation = New-Label 'Activation' $side
 $cmbActivation = New-Choice @('Sigmoid', 'tanh', 'ReLU') {
     if ($app.Loading) { return }
     $app.Net.Activation = $cmbActivation.SelectedItem
     $app.Classic = $null
+    $app.Seen.Activation = $true
     Update-Everything
+    Set-Note $cmbActivation.SelectedItem ($(if ($app.Hidden.Count) { $activationNotes[$cmbActivation.SelectedItem] } else { 'This curve is for hidden neurons, and this network has none yet. Add a layer to see it at work.' }))
 } $side 'Activation'
 $lblEngine = New-Label 'Engine' $side
 $cmbEngine = New-Choice @('C# (fast)', 'PowerShell') {
@@ -149,12 +165,14 @@ $menu = [PSNeuron.Ui.Choice]::DarkMenu()
 $null = $menu.Items.Add('Randomize this neuron', $null, { Edit-Neuron Randomize })
 $null = $menu.Items.Add('Set its bias to 0', $null, { Edit-Neuron ClearBias })
 
+$courseMenu = [PSNeuron.Ui.Choice]::DarkMenu()
+
 $tips = [Windows.Forms.ToolTip]@{ AutoPopDelay = 9000; InitialDelay = 500 }
 foreach ($t in @(
         @($btnTrain, 'Start or stop training. Esc stops.'), @($btnStep, 'Train for one epoch. Space does the same.')
         @($btnReset, 'Start again with new random weights. R does the same.'), @($sldRate, 'How far each nudge goes. Too high overshoots, too low crawls.')
         @($cmbActivation, 'The curve each hidden neuron applies to its sum.'), @($cmbEngine, 'Both do the same arithmetic.')
-        @($btnWalk, 'Follow one example through the network, step by step.'), @($btnBack, 'Previous example'), @($btnNext, 'Next example'))) {
+        @($btnWalk, 'Follow one example through the network, step by step.'), @($btnBack, 'Previous example'), @($btnNext, 'Next example'), @($btnCourse, 'Learn the basics step by step.'))) {
     $tips.SetToolTip($t[0], $t[1])
 }
 
@@ -163,25 +181,32 @@ function Set-Layout {
     if ($w -lt 200 -or $h -lt 200) { return }
     $top = Px 54; $sideWidth = Px 330; $gap = Px 8
     $header.SetBounds(0, 0, $w, $top)
-    $x = Px 180
+    $x = Px 168
     foreach ($b in $tabs.Values) {
         $width = [Windows.Forms.TextRenderer]::MeasureText($b.Text, $theme::Body).Width + (Px 22)
         $b.SetBounds($x, (Px 10), $width, (Px 34)); $x += $width + (Px 2)
     }
     $btnHelp.SetBounds($w - (Px 78), (Px 11), (Px 66), (Px 32))
+    $btnCourse.SetBounds($w - (Px 162), (Px 11), (Px 76), (Px 32))
     $side.SetBounds($w - $sideWidth, $top, $sideWidth, $h - $top)
     $main = $w - $sideWidth - $gap
-    $lossHeight = Px 150
+    $lossHeight = Px 214
     $upper = $h - $top - $lossHeight - $gap
     $netWidth = [int](($main - $gap) * 0.53)
     $network.SetBounds(0, $top, $netWidth, $upper)
     $stage.SetBounds($netWidth + $gap, $top, $main - $gap - $netWidth, $upper)
-    $lossView.SetBounds(0, $top + $upper + $gap, $main, $lossHeight)
+    $lossWidth = [int]($main * 0.32)
+    $lossView.SetBounds(0, $top + $upper + $gap, $lossWidth, $lossHeight)
+    $guide.SetBounds($lossWidth + $gap, $top + $upper + $gap, $main - $gap - $lossWidth, $lossHeight)
+    Set-GuideLayout
     $bar = if ($lessonButtons.Count) { Px 48 } else { 0 }
     foreach ($v in $view.Values) { $v.SetBounds(0, 0, $stage.Width, $stage.Height - $bar) }
     if ($bar) {
-        $each = [int](($stage.Width - (Px 32) - (Px 6) * ($lessonButtons.Count - 1)) / $lessonButtons.Count)
-        for ($i = 0; $i -lt $lessonButtons.Count; $i++) { $lessonButtons[$i].SetBounds((Px 16) + $i * ($each + (Px 6)), $stage.Height - (Px 42), $each, (Px 32)) }
+        # Every button gets its own text's width and an equal share of the space left over.
+        $widths = @($lessonButtons | ForEach-Object { [Windows.Forms.TextRenderer]::MeasureText($_.Text, $theme::Body).Width })
+        $spare = [math]::Max(0.0, ($stage.Width - (Px 32) - (Px 6) * ($widths.Count - 1) - ($widths | Measure-Object -Sum).Sum) / $widths.Count)
+        $x = Px 16
+        for ($i = 0; $i -lt $widths.Count; $i++) { $lessonButtons[$i].SetBounds($x, $stage.Height - (Px 42), [int]($widths[$i] + $spare), (Px 32)); $x += [int]($widths[$i] + $spare) + (Px 6) }
     }
 
     $m = Px 14; $full = $sideWidth - 2 * $m; $y = Px 14
@@ -253,6 +278,7 @@ function Update-Everything {
     Update-Stats
     Update-Weights
     $lossView.SetHistory($app.Net.LossHistory)
+    if (-not $app.Course) { Update-Curve }
 }
 
 function Select-Neuron([int]$Layer, [int]$Index) {
@@ -260,6 +286,7 @@ function Select-Neuron([int]$Layer, [int]$Index) {
     $network.SelectedIndex = $Index
     $weightList.Selected = -1
     Update-Weights
+    if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
     $network.Invalidate()
 }
 
@@ -294,9 +321,10 @@ function Use-Network($Net) {
     Update-Sample
     Select-Neuron 1 0
     Update-Everything
+    Update-Coach -Now
 }
 
-function Reset-Network { Stop-Training; Use-Network (New-Network) }
+function Reset-Network { Stop-Training; $lossView.KeepAsEarlier(); Use-Network (New-Network) }
 
 function Set-HiddenLayers([int[]]$Hidden, [string]$Heading, [string]$Text) {
     Stop-Training
@@ -317,6 +345,7 @@ function Set-Neurons([int]$Layer, [int]$By) {
 
 function Open-Lesson([string]$Name) {
     Stop-Training
+    Clear-Spot
     $form.Cursor = 'WaitCursor'
     $app.LessonName = $Name
     $app.Lesson = $lessons[$Name]
@@ -337,7 +366,8 @@ function Open-Lesson([string]$Name) {
     $view.Digits.Clear()
     foreach ($k in $view.Keys) { $view[$k].Visible = $k -eq $app.Lesson.View }
     Use-Network (New-Network)
-    Set-Note $app.Lesson.Title $app.Lesson.Intro
+    $lossView.ForgetEarlier()
+    Set-Note 'Look around' 'Click any circle or line to see what it is doing. Press Train to let the network learn.'
     $form.Cursor = 'Default'
 }
 
@@ -361,6 +391,7 @@ function Stop-Training {
     $network.Flowing = $false
     Update-Everything
     Set-Note "Stopped at epoch $('{0:N0}' -f $app.Net.Epoch)" (Get-TrainingNote)
+    Update-Coach -Now
 }
 
 function Invoke-Training([int]$MostEpochs, [double]$Milliseconds) {
@@ -401,10 +432,14 @@ function Invoke-Step {
     $after = $app.Net.LossHistory[$app.Net.LossHistory.Count - 1]
     $result = if ($after -lt $before) { 'The guesses got closer.' } else { 'The guesses got worse this time, which is common in single steps.' }
     Set-Note "Epoch $('{0:N0}' -f $app.Net.Epoch)" ('Tried all {0:N0} examples and nudged the weights after each one. Loss went from {1} to {2}. {3}' -f $app.Data.Count, (Format-Loss $before), (Format-Loss $after), $result)
+    Update-Coach -Now
 }
 
 function Invoke-Frame {
     $app.Frame++
+    foreach ($b in $app.OldButtons) { $b.Dispose() }
+    $app.OldButtons.Clear()
+    if ($app.Frame % 5 -eq 0) { Update-Course }
     # On a slow or very large screen, draw less often so buttons still answer at once.
     $drawing = $network.DrawTime + $lossView.DrawTime + $view[$app.Lesson.View].DrawTime
     $timer.Interval = [int][math]::Clamp($drawing, 25, 250)
@@ -430,10 +465,14 @@ function Invoke-Frame {
         Update-Stats
         Update-Weights
         Set-Note 'Training' (Get-TrainingNote)
-        if ([double]::IsNaN($app.Net.LossHistory[$app.Net.LossHistory.Count - 1])) {
+        if (-not $app.Course) { Update-Curve }
+        if ($app.Frame % 30 -eq 0) { Update-Coach }
+        if ($app.Net.LossHistory.Count -and [double]::IsNaN($app.Net.LossHistory[$app.Net.LossHistory.Count - 1])) {
+            $advice = Get-PSNeuronAdvice $app.Net $app.Data
             Stop-Training
             Reset-Network
-            Set-Note 'It blew up' 'The weights grew without limit, so the network was reset. Try a lower learning rate.'
+            Show-Advice $advice
+            Set-Note 'It blew up' 'The weights grew without limit, so the network was reset. The coach below says why.'
         }
     }
 }
@@ -492,6 +531,15 @@ function Edit-Neuron([string]$What) {
     Set-Note 'Changed' (Get-NeuronNote $l $n)
 }
 
+function Show-CourseMenu {
+    $courseMenu.Items.Clear()
+    for ($i = 0; $i -lt $chapters.Count; $i++) {
+        $item = $courseMenu.Items.Add("$($i + 1). $($chapters[$i].Title)", $null, { Start-Course $this.Tag })
+        $item.Tag = $i
+    }
+    $courseMenu.Show($btnCourse, 0, $btnCourse.Height)
+}
+
 function Show-Help {
     $window = [Windows.Forms.Form]@{ Text = 'PSNeuron help'; BackColor = $theme::Surface; ClientSize = [Drawing.Size]::new((Px 600), (Px 560)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
     $text = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; BorderStyle = 'None'; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; Text = ($helpText -replace "`r?`n", "`r`n"); Bounds = [Drawing.Rectangle]::new((Px 20), (Px 16), (Px 564), (Px 528)); TabStop = $false }
@@ -520,7 +568,7 @@ function Read-Number([string]$Question, [double]$Current) {
 
 $network.add_NodeClicked({ param($l, $i) Stop-Walk; Select-Neuron $l $i; Set-Note (Get-NeuronName $l $i) (Get-NeuronNote $l $i) })
 $network.add_NodeMenu({ param($l, $i) Stop-Walk; Select-Neuron $l $i; $menu.Show([Windows.Forms.Cursor]::Position) })
-$network.add_EdgeClicked({ param($l, $i, $f) Stop-Walk; Select-Neuron $l $i; $weightList.Selected = $f; Set-Note 'This connection' (Get-WeightNote $l $i $f) })
+$network.add_EdgeClicked({ param($l, $i, $f) Stop-Walk; Select-Neuron $l $i; $app.Seen.Edge = $true; $weightList.Selected = $f; Set-Note 'This connection' (Get-WeightNote $l $i $f) })
 $network.add_Hovered({
         param($l, $i, $f)
         $network.Tip = if ($l -lt 0) { $null } elseif ($f -ge 0) { Get-WeightNote $l $i $f } else { Get-NeuronNote $l $i }
@@ -534,6 +582,7 @@ $weightList.add_WeightChanged({
         Update-Sample
         Update-LessonView -Full
         Update-Stats
+        if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
         Set-Note 'This weight' (Get-WeightNote $network.SelectedLayer $network.SelectedIndex $i)
     })
 $view.Map.add_DotAdded({
@@ -543,6 +592,7 @@ $view.Map.add_DotAdded({
         $app.Order = $null
         Update-LessonView
         Update-Stats
+        Update-Coach -Now
     })
 $view.Digits.add_Drawn({ Update-Sample; $view.Digits.ShowAnswer($app.Values[-1]) })
 
@@ -567,11 +617,12 @@ $form.add_KeyDown({
 $form.add_Resize({ Set-Layout })
 $form.add_FormClosing({ $timer.Stop(); $walkTimer.Stop() })
 
-Open-Lesson $Lesson
+Open-Lesson ($Lesson ? $Lesson : 'Neuron')
 if ($SmokeTest) {
     . (Join-Path $PSScriptRoot '..' 'tests' 'Test-Window.ps1')
     exit $script:windowFailures
 }
+if (-not $Lesson) { Start-Course }
 $timer.Start()
 $null = $form.ShowDialog()
 foreach ($d in $timer, $walkTimer, $tips, $menu, $form) { $d.Dispose() }

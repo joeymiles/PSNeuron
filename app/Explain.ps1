@@ -55,14 +55,7 @@ function Format-Loss([double]$Value) { if ($Value -lt 0.001) { $Value.ToString('
 function Get-TrainingNote {
     $h = $app.Net.LossHistory
     if ($h.Count -lt 2) { return 'Each epoch tries every example once and nudges the weights towards a better answer.' }
-    # Single epochs jump around, so compare the average of the latest stretch with the one before it.
-    $size = [math]::Clamp([int]($h.Count / 8), 1, 200)
-    $now = ($h.GetRange($h.Count - $size, $size) | Measure-Object -Average).Average
-    $before = ($h.GetRange($h.Count - 2 * $size, $size) | Measure-Object -Average).Average
-    $trend = if ($now -lt $before * 0.98) { 'Still improving.' }
-    elseif ($now -gt $before * 1.2) { 'It is getting worse. The learning rate may be too high.' }
-    else { 'Barely changing now.' }
-    'Each epoch tries all {0:N0} examples and nudges every weight. Loss went from {1} to {2}. {3}' -f $app.Data.Count, (Format-Loss $h[0]), (Format-Loss $now), $trend
+    'Each epoch tries all {0:N0} examples and nudges every weight after each one. Loss went from {1} to {2}.{3}' -f $app.Data.Count, (Format-Loss $h[0]), (Format-Loss $h[$h.Count - 1]), $(if (-not $app.Course) { ' The coach below says what that means.' })
 }
 
 $helpText = @'
@@ -72,14 +65,27 @@ Circles are neurons. Lines are weights: how strongly one neuron listens to anoth
 TRAINING
 An epoch tries every example once. After each example, every weight is nudged a little so the next guess is less wrong. Loss measures how wrong the guesses are, and lower is better.
 
+WORDS
+- Neuron: adds up its weighted inputs and bends the total with a curve.
+- Weight: how much one input counts. Below zero, it counts against.
+- Bias: a fixed push the neuron always gets.
+- Activation: the curve that bends the total. Without it, layers would be pointless.
+- Hidden layer: neurons between the inputs and the answer.
+- Epoch: one round through all the examples.
+- Loss: how wrong the answers are, as one number.
+- Learning rate: the size of each correction.
+- Gradient descent: moving every weight a little in the direction that lowers the loss.
+- Backpropagation: working out each weight's share of the blame, from the answer back to the inputs.
+- Overfitting: remembering the examples instead of learning from them.
+
+HOW TO GET BETTER RESULTS
+Change one thing at a time. If the loss jumps around, lower the learning rate. If it barely moves, raise it or give it more time. If it levels off too early, add neurons. If it does well on its examples but badly on new ones, get more examples. The coach at the bottom checks these for you, and Compare settings tries them side by side.
+
 THINGS TO TRY
 - Click a neuron, then drag its weights and watch the answer change.
 - Double-click a weight's number to type a value.
 - Right-click a neuron to randomize it or clear its bias.
-- Press Walk through to follow one example from left to right.
-- Remove every hidden layer in XOR and see that it can no longer learn.
-- Set a learning rate of 5 and watch training fall apart.
-- Switch the engine to PowerShell. It does the same arithmetic in readable code, and shows why the C# engine exists.
+- Switch the engine to PowerShell. It does the same arithmetic in code you can read, and shows why the C# engine exists.
 
 KEYS
 Space: train one epoch     Esc: stop     R: reset

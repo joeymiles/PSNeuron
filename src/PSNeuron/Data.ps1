@@ -1,5 +1,26 @@
 # Practice data for the lessons.
 
+function Get-PSNeuronAlertData {
+    <#
+    .SYNOPSIS
+      Made-up servers for the first lesson: load, errors, and 1 if someone had to look at it.
+    .DESCRIPTION
+      One straight line can separate them, so a single neuron can learn this.
+    #>
+    param([ValidateRange(4, 2000)] [int]$Count = 60, [int]$Seed = 3)
+    $random = [Random]::new($Seed)
+    $made = 0
+    while ($made -lt $Count) {
+        $load = $random.NextDouble()
+        $errors = $random.NextDouble()
+        $trouble = 0.8 * $load + 1.2 * $errors - 1
+        # Leave a gap around the line, and keep the two groups the same size.
+        if ([math]::Abs($trouble) -lt 0.08 -or ($trouble -gt 0) -ne ($made % 2 -eq 1)) { continue }
+        $made++
+        , [float[]]($load, $errors, [int]($trouble -gt 0))
+    }
+}
+
 function Get-PSNeuronXorData {
     <#
     .SYNOPSIS

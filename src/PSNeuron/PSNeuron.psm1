@@ -4,11 +4,13 @@ $ErrorActionPreference = 'Stop'
 
 # Compiled at import, so there is nothing to install. Without '-optimize+' it runs several times slower.
 if (-not ('PSNeuron.FastNetwork' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot 'Engine' 'FastNetwork.cs') -CompilerOptions '-optimize+' -IgnoreWarnings
+    Add-Type -Path (Get-ChildItem (Join-Path $PSScriptRoot 'Engine' '*.cs')).FullName -CompilerOptions '-optimize+' -IgnoreWarnings
 }
 . (Join-Path $PSScriptRoot 'Classic' 'NeuralNetwork.ps1')
 . (Join-Path $PSScriptRoot 'Data.ps1')
 . (Join-Path $PSScriptRoot 'Forecast.ps1')
+. (Join-Path $PSScriptRoot 'Advice.ps1')
+. (Join-Path $PSScriptRoot 'Compare.ps1')
 
 function New-PSNeuronNetwork {
     <#

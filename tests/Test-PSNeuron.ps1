@@ -232,5 +232,29 @@ Test 'every dot pattern can be separated' {
     }
 }
 
+Test 'one neuron can learn the alert lesson' {
+    $data = New-PSNeuronDataset -Rows (Get-PSNeuronAlertData) -InputCount 2
+    $net = New-PSNeuronNetwork -Inputs 2 -Outputs 1 -LearningRate 0.5 -Seed 1
+    $null = Invoke-PSNeuronTraining $net $data -Epochs 300
+    Assert ($net.Accuracy($data) -eq 1) "Accuracy $($net.Accuracy($data))"
+}
+Test 'advice names the state and changes nothing' {
+    $data = New-PSNeuronDataset -Rows (Get-PSNeuronXorData) -InputCount 2
+    $net = New-PSNeuronNetwork -Inputs 2 -Outputs 1 -LearningRate 0.5 -Seed 1
+    Assert ((Get-PSNeuronAdvice $net $data).State -eq 'New') 'An untrained network was not recognized.'
+    $null = $net.TrainFor($data, 500, 10000)
+    $before = $net.CloneWeights()[0] -join ','
+    $advice = Get-PSNeuronAdvice $net $data
+    Assert ($advice.State -eq 'NoHidden' -and $advice.Try[0].Hidden) "It said $($advice.State)"
+    Assert (($net.CloneWeights()[0] -join ',') -eq $before) 'Asking for advice changed the weights.'
+}
+Test 'a race treats every setting the same' {
+    $data = New-PSNeuronDataset -Rows (Get-PSNeuronDotData) -InputCount 2
+    $race = New-PSNeuronRace $data -By Size -LearningRate 0.1 -Epochs 200 -Starts 3
+    while (-not $race.Run(20)) { }
+    foreach ($lane in $race.Lanes) { foreach ($n in $lane.Networks) { Assert ($n.Epoch -eq 200) "$($lane.Label) ran $($n.Epoch) epochs" } }
+    $result = @(Get-PSNeuronRaceResult $race)
+    Assert ($result.Count -eq 4 -and $result[0].ReadyAt -eq 0 -and $result[3].Learned -gt $result[0].Learned) 'The results make no sense.'
+}
 if ($script:failed) { Write-Host "`n$($script:failed) failed" -ForegroundColor Red; exit 1 }
 Write-Host "`nAll tests passed" -ForegroundColor Green
