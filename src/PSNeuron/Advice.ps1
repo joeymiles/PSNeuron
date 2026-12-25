@@ -125,7 +125,7 @@ function Get-PSNeuronAdvice {
     & $say 'Good' 'It has learned this' $score $why @() 'Good'
 }
 
-# Rounds down, so 100% always means all of them.
-function Format-Percent([double]$Share) { "$([math]::Floor([math]::Clamp($Share, 0.0, 1.0) * 100 + 1e-6))%" }
+# 100% always means all of them, so 99.7% shows as 99%.
+function Format-Percent([double]$Share) { "$([math]::Clamp([math]::Round($Share * 100.0), 0.0, $(if ($Share -lt 1) { 99.0 } else { 100.0 })))%" }
 
 function Format-Short([double]$Value) { if ([math]::Abs($Value) -lt 0.001) { $Value.ToString('0.######') } else { $Value.ToString('0.####') } }

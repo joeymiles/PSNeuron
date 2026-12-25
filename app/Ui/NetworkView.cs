@@ -12,7 +12,7 @@ namespace PSNeuron.Ui
     /// <summary>Layers count from 0 (the inputs). Index is the neuron within the layer.</summary>
     public sealed class NetworkView : Canvas
     {
-        const int MostNodes = 14, MostEdges = 160;
+        const int MostNodes = 14, MostEdges = 160, MostAnswers = 8;
         struct Edge { public PointF A, B; public int Layer, To, From; public float Weight; }
 
         int[] sizes = new int[0];
@@ -30,6 +30,11 @@ namespace PSNeuron.Ui
         public string[] OutputNames { get; set; }
         /// <summary>Draws the inputs as a square picture with this many cells a side. 0 draws neurons.</summary>
         public int InputPicture { get; set; }
+        /// <summary>
+        /// For inputs that are nearly all 0, such as one per word: draws only the ones that are on,
+        /// and of many outputs only the largest.
+        /// </summary>
+        public bool OnlyActive { get; set; }
         public bool Flowing { get; set; }
         public string Tip { get; set; }
         public int SelectedLayer { get; set; }
@@ -57,7 +62,22 @@ namespace PSNeuron.Ui
         }
 
         /// <summary>What each neuron said, inputs first.</summary>
-        public void ShowValues(float[][] said) { values = said; Invalidate(); }
+        public void ShowValues(float[][] said)
+        {
+            values = said;
+            if (OnlyActive)
+            {
+                active = Enumerable.Range(0, said[0].Length).Where(i => said[0][i] != 0).Take(MostNodes).ToArray();
+                float[] last = said[said.Length - 1];
+                answers = last.Length <= MostNodes ? null : Enumerable.Range(0, last.Length).OrderByDescending(i => last[i]).Take(MostAnswers).OrderBy(i => i).ToArray();
+            }
+            Invalidate();
+        }
+
+        // Which neuron stands at a place in the picture. Everywhere outside Arrange, a neuron goes by its real number.
+        int[] active = new int[0], answers;
+        int[] PickedIn(int layer) { return !OnlyActive ? null : layer == 0 ? active : layer == sizes.Length - 1 ? answers : null; }
+        int NeuronAt(int layer, int place) { var p = PickedIn(layer); return p == null ? place : p[place]; }
 
         /// <summary>Moves the signal along the connections by one frame.</summary>
         public void Step() { phase = (phase + 0.035f) % 1f; Invalidate(); }
@@ -68,11 +88,11 @@ namespace PSNeuron.Ui
             base.Dispose(disposing);
         }
 
-        int VisibleIn(int layer) { return layer == 0 && InputPicture > 0 ? sizes[0] : Math.Min(sizes[layer], MostNodes); }
+        int VisibleIn(int layer) { var p = PickedIn(layer); return p != null ? p.Length : layer == 0 && InputPicture > 0 ? sizes[0] : Math.Min(sizes[layer], MostNodes); }
 
         void Arrange()
         {
-            float left = Px(InputPicture > 0 ? 130 : 108), right = Width - Px(108), top = Px(44), bottom = Height - Px(34);
+            float left = Px(InputPicture > 0 ? 130 : 108), right = Width - Px(OnlyActive ? 126 : 108), top = Px(44), bottom = Height - Px(34);
             int most = 1;
             for (int l = 0; l < sizes.Length; l++) if (!(l == 0 && InputPicture > 0)) most = Math.Max(most, VisibleIn(l));
             radius = Math.Clamp((bottom - top) / most * 0.4f, Px(8), Px(24));
@@ -100,7 +120,10 @@ namespace PSNeuron.Ui
                 var layer = new List<Edge>();
                 for (int to = 0; to < places[l + 1].Length; to++)
                     for (int from = 0; from < places[l].Length; from++)
-                        layer.Add(new Edge { A = places[l][from], B = places[l + 1][to], Layer = l + 1, To = to, From = from, Weight = w[l][to * (sizes[l] + 1) + from] });
+                        {
+                        int t = NeuronAt(l + 1, to), f = NeuronAt(l, from);
+                        layer.Add(new Edge { A = places[l][from], B = places[l + 1][to], Layer = l + 1, To = t, From = f, Weight = w[l][t * (sizes[l] + 1) + f] });
+                    }
                 bool picked = SelectedLayer == l + 1;
                 if (layer.Count > MostEdges)
                     layer = layer.OrderByDescending(e => Math.Abs(e.Weight) + (picked && e.To == SelectedIndex ? 100 : 0)).Take(MostEdges).ToList();
@@ -146,9 +169,10 @@ namespace PSNeuron.Ui
             for (int l = 0; l < sizes.Length; l++)
             {
                 if (l == 0 && InputPicture > 0) { DrawPicture(g, values[0]); continue; }
-                for (int i = 0; i < places[l].Length; i++) DrawNode(g, l, i, values[l][i]);
+                for (int i = 0; i < places[l].Length; i++) DrawNode(g, l, NeuronAt(l, i), values[l][NeuronAt(l, i)], places[l][i]);
+                float middle = places[l].Length > 0 ? places[l][0].X : Px(108);
                 if (places[l].Length < sizes[l])
-                    Theme.Write(g, "+" + (sizes[l] - places[l].Length) + " more", Theme.MonoSmall, Theme.Muted, new RectangleF(places[l][0].X - Px(50), Height - Px(32), Px(100), Px(16)), StringAlignment.Center, StringAlignment.Center);
+                    Theme.Write(g, "+" + (sizes[l] - places[l].Length) + (OnlyActive && l == 0 ? " at 0" : " more"), Theme.MonoSmall, Theme.Muted, new RectangleF(middle - Px(50), Height - Px(32), Px(100), Px(16)), StringAlignment.Center, StringAlignment.Center);
             }
             DrawLegend(g);
             DrawTip(g);
@@ -177,9 +201,8 @@ namespace PSNeuron.Ui
             Theme.Write(g, sizes[0] + " inputs", Theme.MonoSmall, Theme.Muted, new RectangleF(places[0][0].X - cell / 2, places[0][0].Y + side, side, Px(18)), StringAlignment.Center, StringAlignment.Center);
         }
 
-        void DrawNode(Graphics g, int layer, int i, float value)
+        void DrawNode(Graphics g, int layer, int i, float value, PointF p)
         {
-            var p = places[layer][i];
             float r = radius;
             double strength = Math.Min(1, Math.Abs(value));
             if (strength > 0.25) Theme.Glow(g, p.X, p.Y, r * 2.1f, value >= 0 ? Theme.RedText : Theme.Blue, (int)(120 * strength));
@@ -223,7 +246,12 @@ namespace PSNeuron.Ui
 
         // ---- pointing ------------------------------------------------------
 
-        public Point PlaceOf(int layer, int index) { Arrange(); return Point.Round(places[layer][index]); }
+        public Point PlaceOf(int layer, int index)
+        {
+            Arrange();
+            var p = PickedIn(layer);
+            return Point.Round(places[layer][p == null ? index : Array.IndexOf(p, index)]);
+        }
 
         /// <summary>Returns { layer, index, from }, or { -1, -1, -1 } when nothing is there.</summary>
         public int[] Find(int x, int y)
@@ -232,7 +260,7 @@ namespace PSNeuron.Ui
                 for (int i = 0; i < places[l].Length; i++)
                 {
                     float dx = places[l][i].X - x, dy = places[l][i].Y - y, r = l == 0 && InputPicture > 0 ? Px(9) : radius + Px(3);
-                    if (dx * dx + dy * dy <= r * r) return new[] { l, i, -1 };
+                    if (dx * dx + dy * dy <= r * r) return new[] { l, NeuronAt(l, i), -1 };
                 }
             double best = Px(6);
             int[] found = { -1, -1, -1 };

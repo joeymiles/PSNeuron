@@ -7,7 +7,7 @@ function Check([string]$Name, [scriptblock]$Body) {
 function Confirm-That($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 function Invoke-Click($Button) { [Windows.Forms.Control].GetMethod('OnClick', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($Button, @(, [EventArgs]::Empty)) }
 function Test-Drawing($Control) {
-    # Fails if drawing throws, or if the picture is a single flat colour.
+    # Fails if drawing throws, or if the picture is a single flat color.
     $picture = $Control.Snapshot()
     try {
         $seen = [Collections.Generic.HashSet[int]]::new()
@@ -97,28 +97,82 @@ try {
         }
         Confirm-That ($app.HealthLimit -gt 0 -and $odd[0] -le 3 -and $odd[1] -ge 17 -and $odd[2] -ge 17) "Flagged $($odd -join ', ') of 20 each"
     }
-    Check 'the disk forecast gives a date, and the coach notices when it trained too long' {
-        Open-Lesson Disk
-        $null = $app.Net.TrainFor($app.Data, 1000, 20000)
+    Check 'the troubleshooting lesson finds causes, shows why, and can load your own reports' {
+        Open-Lesson Fault
+        $null = $app.Net.TrainFor($app.Data, 60, 20000)
         Update-Everything
-        Confirm-That ($view.Series.Hint -match 'full in about \d+ days') $view.Series.Hint
-        Confirm-That ($app.Miss -lt 3) "The hidden days are off by $($app.Miss) GB."
+        Confirm-That ($app.Net.Accuracy($app.Test) -ge 0.85) "Only $($app.Net.Accuracy($app.Test)) of the unseen reports."
+        Confirm-That ($network.PlaceOf(0, $app.Shown[0]).X -gt 0) 'The words of the report are not drawn.'
+        foreach ($small in $false, $true) {
+            $size = $form.Size
+            if ($small) { $form.Size = $form.MinimumSize }
+            $g = $view.Fault.CreateGraphics()
+            try {
+                foreach ($i in 0..($app.Reports.Tests.Count - 1)) {
+                    $app.Sample = $i; Show-TestReport
+                    $need = $view.Fault.ContentHeight($g)
+                    if ($need -gt $view.Fault.Height) { $script:windowFailures++; Write-Host "  FAIL  the answer to report $($i + 1) needs $([int]$need) pixels and has $($view.Fault.Height)" }
+                }
+            }
+            finally { $g.Dispose() }
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step "fault $small" }
+            Invoke-LessonButton 'Show map'
+            Confirm-That (Test-Drawing $view.Fault) 'The map is blank.'
+            if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step "fault map $small" }
+            Invoke-LessonButton 'Show fix'
+            $form.Size = $size
+        }
+        $view.Fault.Box.Text = 'deploy@web01: Permission denied (publickey).'
+        Confirm-That ($app.Reports.Causes[[PSNeuron.FastNetwork]::Largest($app.Values[-1])] -eq 'Public key not on server') 'It misread a plain publickey error.'
+        Invoke-LessonButton 'Unknown problem'
+        Confirm-That ((Get-KnownCause) -eq -1) 'The unknown problem did not show.'
+        if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'fault unknown' }
+        $view.Fault.Box.Text = ''
+        Confirm-That (Test-Drawing $view.Fault) 'An empty report draws nothing.'
+        $file = [IO.Path]::GetTempFileName()
+        try {
+            'Report,Cause,Fix' | Set-Content $file
+            1..8 | ForEach-Object { "the red lamp blinks and the pump stops,No water,Fill the tank"; "the green lamp blinks and the fan is loud,Dust,Clean the fan" } | Add-Content $file
+            $own = Import-PSNeuronReport $file
+        }
+        finally { Remove-Item $file }
+        Set-ReportLesson $own; Reset-Network; Show-TestReport
+        $null = $app.Net.TrainFor($app.Data, 200, 5000)
+        Update-Everything
+        Confirm-That ($app.Net.Accuracy($app.Test) -eq 1) 'Reports of your own were not learned.'
+    }
+    Check 'the next word lesson learns, writes, and is warned about training too long' {
+        Open-Lesson Words
+        $null = $app.Net.TrainFor($app.Data, 25, 20000)
+        Update-Everything
         Update-Coach -Now
-        Confirm-That ($guide.Heading -ne 'It has trained for too long') 'The coach complained too early.'
-        $app.Miss = 9.0
+        Confirm-That ($app.Net.Accuracy($app.Test) -gt 0.45) "Only $($app.Net.Accuracy($app.Test)) of the unseen words."
+        Confirm-That ($guide.Heading -eq 'It has learned how these sentences go') "The coach said: $($guide.Heading)"
+        Test-GuideFits 'the coach on words'
+        foreach ($i in 1..3) {
+            $view.Words.Box.Text = ''
+            Invoke-LessonButton 'Write on'
+            while ($app.Writing -gt 0) { Step-Writing }
+            Write-Host "          it wrote: $($view.Words.Box.Text)"
+            Confirm-That ([PSNeuron.Words]::OfText($view.Words.Box.Text).Count -ge 3) 'It wrote next to nothing.'
+        }
+        $view.Words.Box.Text = 'the browser frobs the'
+        if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'words' }
+        $app.BestUnseen = @{ Loss = $app.Unseen / 2; Epoch = 5 }
         Update-Coach -Now
         Confirm-That ($guide.Heading -eq 'It has trained for too long') "The coach said: $($guide.Heading)"
         Test-GuideFits 'the warning about training too long'
-    }
-    Check 'a CSV of your own can be loaded' {
-        $file = [IO.Path]::GetTempFileName()
-        try {
-            'Day,Free,Note' | Set-Content $file
-            1..60 | ForEach-Object { "$_,$(500 - 3 * $_ - $_ % 7),fine" } | Add-Content $file
-            $series = Import-DiskCsv $file
-            Confirm-That ($series.Count -eq 60 -and $series[0] -eq 496) 'Read the wrong column.'
-        }
-        finally { Remove-Item $file }
+        Invoke-LessonButton 'Look back 1'
+        $null = $app.Net.TrainFor($app.Data, 20, 20000)
+        Update-Everything
+        Update-Coach -Now
+        Confirm-That ($guide.Heading -eq 'One word is too little to go on') "The coach said: $($guide.Heading)"
+        Test-GuideFits 'the coach on one word'
+        Invoke-Click $guideButtons[0]
+        Confirm-That ($app.Running -and $app.TextLesson.LookBack -eq 3) 'The button did nothing.'
+        Stop-Training
+        foreach ($by in -1, 1, 1) { Move-Sample $by }
+        Confirm-That ($note.Note -match 'next word here is') 'The arrows did nothing.'
     }
     Check 'neurons and layers can be added and removed' {
         Open-Lesson XOR
@@ -179,11 +233,13 @@ try {
         Confirm-That ($app.Net.Accuracy($app.Data) -eq 1) 'Could not separate four dots.'
     }
     Check 'a runaway learning rate is caught and explained' {
-        Open-Lesson Sine
+        # Outputs without a limit are the ones that blow up.
+        Open-Lesson XOR
+        $app.Net.OutputActivation = 'Linear'
         Set-Rate 5
         Invoke-Training-For 1
         Confirm-That (-not [double]::IsNaN($app.Net.Loss($app.Data))) 'The network was left broken.'
-        Set-Rate 5; Start-Training
+        $app.Net.OutputActivation = 'Linear'; Set-Rate 5; Start-Training
         foreach ($i in 1..30) { if ($app.Running) { Invoke-Frame } }
         Confirm-That ($app.Advice.State -eq 'BlewUp') "The coach said: $($app.Advice.Title)"
     }
@@ -216,7 +272,7 @@ try {
                     Test-GuideFits "chapter $($c + 1), step $($s + 1), small and done"
                 }
             }
-            Confirm-That ($btnCourse.Left -gt $tabs['Sine'].Right) 'The tabs run into the Courses button.'
+            Confirm-That ($btnCourse.Left -gt ($tabs.Values | ForEach-Object Right | Measure-Object -Maximum).Maximum) 'The tabs run into the Courses button.'
             if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step 'small'; Stop-Course; Open-Lesson Digits; Save-Step 'small digits' }
         }
         finally { Stop-Course; $form.Size = $size }
@@ -248,7 +304,7 @@ try {
         Confirm-That (-not $app.Course) 'The course did not end.'
     }
     Check 'the comparison finishes and tells a story for every setting' {
-        foreach ($key in 'Dots', 'Digits', 'Health') {
+        foreach ($key in 'Dots', 'Fault', 'Digits', 'Health', 'Words') {
             Open-Lesson $key
             foreach ($by in 'Activation', 'LearningRate', 'Size') {
                 Complete-Race $by

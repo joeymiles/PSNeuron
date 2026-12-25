@@ -61,7 +61,8 @@ function Show-Advice($Advice) {
     $buttons = @(Get-ContinueButton)
     $first = $true
     if ($Advice.State -eq 'New') {
-        $title = $app.Lesson.Title; $text = "$($app.Lesson.Intro)`n$($app.Lesson.Kind)"
+        $title = $app.Lesson.Title
+        $text = if ($app.Own) { & $app.Own } else { "$($app.Lesson.Intro)`n$($app.Lesson.Kind)" }
         $guide.Show('What this is', $title, $text, $null, $null, $false, $edge)
     }
     else {
@@ -69,19 +70,37 @@ function Show-Advice($Advice) {
             $text = 'It repeats the readings very well, maybe too well.'
             $why = 'There is no narrow spot in the middle, so it can copy each reading straight across without learning how they belong together. It would copy a fault just as happily.'
         }
-        if ($app.LessonName -eq 'Disk' -and $app.BestMiss -and $app.Net.Epoch -gt 500 -and $app.Miss -gt 2 * $app.BestMiss.Miss + 1) {
-            $edge = $theme::Amber
-            $title = 'It has trained for too long'
-            $text = "On the last days, which it never saw, the forecast is now off by $('{0:0.0}' -f $app.Miss) GB on average. Around epoch $('{0:N0}' -f $app.BestMiss.Epoch) it was only $('{0:0.0}' -f $app.BestMiss.Miss) GB."
-            $why = 'The loss still falls, because the network is now learning the small random bumps of the past by heart, and those don''t come back. That is why people keep some data hidden and stop when the results on it get worse.'
-            $Advice.Try = @(@{ Label = 'Start over and stop sooner'; Fresh = $true })
-        }
+        if ($app.LessonName -eq 'Words') { $title, $text, $why, $edge = Get-WordAdvice $Advice $title $text $why $edge }
         $guide.Show('Coach', $title, $text, $why, $null, $false, $edge)
         foreach ($t in $Advice.Try) { $buttons += @{ Text = $t.Label; Click = { param($d) Invoke-Try $d }; Data = $t; Primary = $first }; $first = $false }
         if ($Advice.State -eq 'Memorizing') { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
     }
     if ($Advice.State -eq 'New') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
     Set-GuideButtons $buttons
+}
+
+function Watch-Unseen {
+    # Remembers the best moment on the sentences it doesn't learn from.
+    if ($app.LessonName -ne 'Words' -or -not $app.Net.Epoch) { return }
+    $app.Unseen = $app.Net.Loss($app.Test)
+    if (-not $app.BestUnseen -or $app.Unseen -lt $app.BestUnseen.Loss) { $app.BestUnseen = @{ Loss = $app.Unseen; Epoch = $app.Net.Epoch } }
+}
+
+function Get-WordAdvice($Advice, $Title, $Text, $Why, $Edge) {
+    # Guessing words needs its own words from the coach, because nobody can get them all right.
+    if ($Advice.State -in 'BlewUp', 'AllSilent', 'Stuck', 'TooFast', 'Early' -or $app.Net.Epoch -lt 12) { return $Title, $Text, $Why, $Edge }
+    $right = Format-Share $app.Net.Accuracy($app.Test)
+    $score = "It gets $right of the next words right in sentences it has never seen."
+    if ($app.Net.Epoch -gt $app.BestUnseen.Epoch + 15 -and $app.Unseen -gt 1.06 * $app.BestUnseen.Loss) {
+        $Advice.Try = @(@{ Label = 'Start over and stop sooner'; Fresh = $true })
+        return 'It has trained for too long', "The loss on its own sentences still falls. On sentences it has never seen, it was lowest around epoch $('{0:N0}' -f $app.BestUnseen.Epoch) and has grown since. $score", 'It is learning its text by heart now, instead of how words follow each other. That is why people keep some text back and stop when the results on it get worse.', $theme::Amber
+    }
+    if ($app.TextLesson.LookBack -eq 1) {
+        $Advice.Try = @(@{ Label = 'Let it look back 3 words'; LookBack = 3 })
+        return 'One word is too little to go on', $score, 'After "the" can come "server", "browser", "key" and many more. To know which, it has to see what came before. More training can''t make up for something it isn''t shown.', $theme::Amber
+    }
+    $Advice.Try = @()
+    'It has learned how these sentences go', "$score Press Write on and read what it makes of it.", '100% isn''t possible here: after "the browser checks the", several words are fine. It knows which words tend to follow each other, but not whether a sentence is true.', $theme::Green
 }
 
 function Get-ContinueButton { if ($app.Bookmark) { @{ Text = 'Continue course'; Click = { Resume-Course } } } }
@@ -96,8 +115,9 @@ function Update-Coach([switch]$Now) {
         return
     }
     $advice = Get-PSNeuronAdvice $app.Net $app.Data -TestData $app.Test
+    Watch-Unseen
     # While it trains, a verdict has to hold for two looks in a row, so the words don't flicker.
-    if (-not $Now -and $app.Advice -and $advice.State -ne $app.Advice.State -and $advice.State -ne $app.Heard) { $app.Heard = $advice.State; return }
+    if (-not $Now -and $app.Advice -and $advice.State -ne $app.Advice.State -and $advice.State -ne $app.Heard -and $app.Advice.State -ne 'New') { $app.Heard = $advice.State; return }
     $app.Heard = $advice.State
     Show-Advice $advice
 }
@@ -120,11 +140,12 @@ function Invoke-Try($Try) {
     # Does what the coach suggested and trains again, so the difference shows at once.
     Stop-Training
     $app.Change = $null
+    if ($Try.LookBack) { Set-LookBack $Try.LookBack }
     if ($Try.LearningRate) { Set-Rate $Try.LearningRate }
     if ($Try.Activation) { Set-Activation $Try.Activation }
     if ($Try.Hidden) { $app.Hidden = @($Try.Hidden) }
     if ($Try.Fresh) { Reset-Network } else { $lossView.KeepAsEarlier() }
-    Set-Note 'Trying it' "$($Try.Label). $(if ($Try.Fresh) { 'It starts again from new random weights, so the grey line shows the run before.' } else { 'It carries on from where it was.' })"
+    Set-Note 'Trying it' "$($Try.Label). $(if ($Try.Fresh) { 'It starts again from new random weights, so the gray line shows the run before.' } else { 'It carries on from where it was.' })"
     Start-Training
 }
 
@@ -169,10 +190,11 @@ function Get-RaceStory([string]$By, [object[]]$Results) {
     $risky = @($Results | Where-Object { $_.ReadyAt -and $_.Worked -lt $_.Starts })
     if ($risky.Count) { $story += "$($risky[0].Label) worked from only $($risky[0].Worked) of $($risky[0].Starts) random starts, so it depends on luck. " }
     $why = switch ($By) {
-        'Activation' { 'Sigmoid passes on at most a quarter of each correction, and that shrinks with every layer. tanh and ReLU pass on up to all of it, so they usually learn sooner. ReLU neurons can fall silent for good, which is why it sometimes depends on the start.' }
+        'Activation' { 'Sigmoid passes on at most a quarter of each correction, and that shrinks with every layer. Tanh and ReLU pass on up to all of it, so they usually learn sooner. ReLU neurons can fall silent for good, which is why it sometimes depends on the start.' }
         'LearningRate' { 'The learning rate is the size of each step. Small steps are safe but slow. Bigger ones are faster until they start stepping over the answer. The right size depends on the problem, so people try a few, as you just did.' }
         'Size' {
             if ($app.LessonName -eq 'Health') { 'The middle layer is a narrow gate. With one neuron there, too little gets through to rebuild six readings. The sample was made from two hidden causes, how busy the server is and how much disk it uses, so two neurons are enough.' }
+            elseif ($app.LessonName -in 'Fault', 'Words') { 'Two neurons are a narrow gate: everything has to squeeze through two numbers, and too much gets lost. Without a hidden layer there is no gate, and every word simply votes for the answers it goes with. That already works well here. Look at the unseen score too, not only at the speed.' }
             elseif ($best.Count -and $best[0].Label -eq 'no hidden layer') { 'Bigger is not always better. This problem can be solved by adding up the inputs with the right weights, so hidden layers add work and gain little.' }
             else { 'Each hidden neuron adds a bend to what the network can draw. Too few can''t make the shape, however long you train. Extra ones cost time and make it easier to memorize, so aim for just enough.' }
         }
@@ -194,14 +216,15 @@ function Update-Race {
     $compare.Frame++
     if (-not $finished -and $compare.Frame % 4) { return }
     $guess = [PSNeuron.Checkup]::new($race.Lanes[0].Networks[0], $race.Data, 2000).GuessLoss
-    $results = if ($finished) { @(Get-PSNeuronRaceResult $race -TestData $app.Test) }
+    $results = if ($finished) { @(Get-PSNeuronRaceResult $race -TestData $app.Test -Goal ($app.Lesson.Goal ?? 0.9)) }
     $yesNo = $app.Lesson.Score
+    $compare.View.GoalTitle = "$(Format-Share ($app.Lesson.Goal ?? 0.9)) less error by"
     $compare.View.ScoreTitle = if ($app.Test) { 'Unseen right' } elseif ($yesNo) { 'Right' } else { 'Error gone' }
     $rows = for ($i = 0; $i -lt $race.Lanes.Count; $i++) {
         $row = [PSNeuron.Ui.RaceView+Row]@{ Label = "$($race.Lanes[$i].Label)$(if ($i -eq $compare.Current) { ' (now)' })"; Left = [double[]]@($race.Lanes[$i].Curve() | ForEach-Object { $_ / $guess }) }
         if ($finished) {
             $r = $results[$i]
-            $row.Score = "$([math]::Floor(100 * $(if ($yesNo) { $r.Accuracy } else { $r.Learned }) + 1e-6))%"
+            $row.Score = Format-Share $(if ($yesNo) { $r.Accuracy } else { $r.Learned })
             $row.Ready = if ($r.ReadyAt) { "epoch $('{0:N0}' -f $r.ReadyAt)" } else { 'not yet' }
             $row.Worked = "$($r.Worked) of $($r.Starts)"
             $row.Verdict = $r.Verdict

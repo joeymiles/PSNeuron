@@ -32,30 +32,10 @@ function Get-PSNeuronXorData {
     , [float[]](1, 1, 0)
 }
 
-function Get-PSNeuronSineForecastData {
-    <#
-    .SYNOPSIS
-      Rows of consecutive sine values followed by the next one, scaled to 0..1.
-    .PARAMETER Window
-      Number of past samples used as inputs.
-    .PARAMETER Count
-      Number of rows.
-    .PARAMETER Step
-      Angle in radians between samples.
-    #>
-    param(
-        [ValidateRange(1, 1000)] [int]$Window = 4,
-        [ValidateRange(1, 100000)] [int]$Count = 48,
-        [double]$Step = 0.25
-    )
-    $series = [float[]]@(for ($i = 0; $i -lt $Window + $Count; $i++) { 0.5 + 0.5 * [math]::Sin($i * $Step) })
-    for ($r = 0; $r -lt $Count; $r++) { , [float[]]$series[$r..($r + $Window)] }
-}
-
 function Get-PSNeuronDotData {
     <#
     .SYNOPSIS
-      Two-colour dots for the decision map: x and y from 0 to 1, then 0 or 1 for the colour.
+      Two-color dots for the decision map: x and y from 0 to 1, then 0 or 1 for the color.
     #>
     param(
         [ValidateSet('Circle', 'Moons', 'Spiral', 'Corners')] [string]$Pattern = 'Circle',

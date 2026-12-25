@@ -109,7 +109,7 @@ $chapters = @(
                 Text  = 'There is no formula for the best learning rate. People try a few, look at the loss, and adjust. Those giant steps have also pushed the weights to extremes, so start over with fresh ones.'
                 Task  = 'Set the learning rate to 0.1, press Reset, then Train.'; Spot = 'Rate'
                 Done  = { $app.Net.LearningRate -le 0.5 -and $app.Net.Epoch -gt 5 -and (Get-Right) -ge 0.98 }; Show = { Set-Rate 0.1; Reset-Network; Start-Training }
-                After = 'The border has closed into a loop around the red dots. The grey line in the graph is the run before, so you can compare.'
+                After = 'The border has closed into a loop around the red dots. The gray line in the graph is the run before, so you can compare.'
             }
         )
     }
@@ -154,10 +154,62 @@ $chapters = @(
             }
         )
     }
+    @{ Title = 'From a dot to a cause'; Steps = @(
+            @{ Title = 'Two numbers make a dot'
+                Setup = { Open-CourseLesson Dots @(8, 8) 0.1 100; $null = $app.Net.TrainFor($app.Data, 400, 3000); Update-Everything }
+                Text  = 'You have seen this map before. Two numbers place a dot, and the network finds the border between red and blue. A new dot gets the color of the side it lands on. Now think bigger: what if the dot is a support report, and the sides are causes, such as "expired certificate" or "host key changed"?'
+            }
+            @{ Title = 'Every word is a direction'
+                Setup = { Open-CourseLesson Fault @(12) 0.02 10 }
+                Text  = { "A network needs numbers, so each word it knows becomes one input: 1 if the report has it, 0 if not. Instead of two directions, this map has $($app.Reports.Names.Count). Nobody can picture that, but the arithmetic is the same. It learns from $($app.Reports.Learn.Count) made-up reports with a known cause. $($app.Reports.Tests.Count) others are kept back." }
+                Task  = 'Press Train until it gets 85% of the unseen reports right.'; Spot = 'Train'
+                Done  = { $app.Net.Epoch -ge 20 -and $app.Net.Accuracy($app.Test) -ge 0.85 }; Show = { Start-Training }
+                After = { "It finds the cause of $(Format-Share $app.Net.Accuracy($app.Test)) of the reports it has never seen. The red words spoke for its answer, the blue ones against. The network only picks the cause. The fix below it was written by a person." }
+            }
+            @{ Title = 'See the reports as dots'
+                Setup = { if ($app.LessonName -ne 'Fault' -or $app.Own -or $app.Net.Epoch -lt 20) { Open-CourseLesson Fault @(12) 0.02 10; $null = $app.Net.TrainFor($app.Data, 60, 3000); Update-Everything } else { Stop-Training } }
+                Text  = 'The hidden layer turns each report into a few numbers of its own, and training pushes reports with the same cause together. Flattened to two directions, you can look at it, just like the decision map. The amber ring is the report in the box.'
+                Task  = 'Press Show map below the report.'; SpotButton = 'Show map'
+                Done  = { $view.Fault.ShowMap }; Show = { Invoke-LessonButton 'Show map' }
+                After = 'Each color is a cause. Change a few words in the box and watch the ring move. Press Reset and Train to see the groups form.'
+            }
+            @{ Title = 'What it can''t do'
+                Setup = { if ($app.LessonName -ne 'Fault' -or $app.Own -or $app.Net.Epoch -lt 20) { Open-CourseLesson Fault @(12) 0.02 10; $null = $app.Net.TrainFor($app.Data, 60, 3000); Update-Everything } else { Stop-Training }; if ($view.Fault.ShowMap) { Invoke-LessonButton 'Show fix' }; if ($app.Report.Cause -eq -1) { Show-TestReport } }
+                Text  = 'It learned eight causes, and it divides 100% between those eight, whatever you show it. So a full disk or a slow website also gets a certificate or an SSH cause. A sure answer isn''t always a right answer.'
+                Task  = 'Press Unknown problem.'; SpotButton = 'Unknown problem'
+                Done  = { $app.Report.Cause -eq -1 }; Show = { Invoke-LessonButton 'Unknown problem' }
+                After = 'Wrong, and it can''t tell you so. A few familiar words are enough to fool it. That is why the check comes before the fix: a guess tells you where to look first, and the check tells you if it is true.'
+            }
+        )
+    }
+    @{ Title = 'Guessing the next word'; Steps = @(
+            @{ Title = 'Version 1 sees one word'
+                Setup = { Open-CourseLesson Words @(16) 0.05 3; Set-LookBack 1; $lossView.ForgetEarlier() }
+                Text  = 'Sorting reports ignores the order of the words. Writing can''t. So here is a new job: given the start of a sentence, guess the next word. The answers come free, because the text itself shows what follows. This first version sees only one word.'
+                Task  = 'Press Train and wait for 20 epochs.'; Spot = 'Train'
+                Done  = { $app.Net.Epoch -ge 20 }; Show = { Start-Training }
+                After = { "It gets $(Format-Share $app.Net.Accuracy($app.Test)) of the next words right in sentences it has never seen, and more training hardly helps. After ""the"", nearly anything can follow." }
+            }
+            @{ Title = 'Version 2 looks further back'
+                Setup = { if ($app.LessonName -ne 'Words' -or $app.Own) { Open-CourseLesson Words @(16) 0.05 3; Set-LookBack 1 } else { Stop-Training } }
+                Text  = 'The wall is not the network but what it gets to see. Seeing only "the", it has little to go on. With three words, "browser checks the" and "server sends the" lead to different guesses. Chat assistants look back over many thousands of words, and use attention to find the ones that matter.'
+                Task  = 'Press Look back 3, then Train for 20 epochs.'; SpotButton = 'Look back 3'
+                Done  = { $app.TextLesson.LookBack -eq 3 -and $app.Net.Epoch -ge 20 }; Show = { Invoke-LessonButton 'Look back 3'; Start-Training }
+                After = { "Now it gets $(Format-Share $app.Net.Accuracy($app.Test)) right. The gray line is the run before, with one word." }
+            }
+            @{ Title = 'Let it write'
+                Setup = { if ($app.LessonName -ne 'Words' -or $app.Own -or $app.TextLesson.LookBack -ne 3 -or $app.Net.Epoch -lt 10) { Open-CourseLesson Words @(16) 0.05 3; $null = $app.Net.TrainFor($app.Data, 25, 4000); Update-Everything } else { Stop-Training }; $app.Wrote = $false; $app.Writing = 0; $view.Words.Box.Text = 'the browser' }
+                Text  = 'To write, it guesses a word, adds it to the text, and guesses again. It doesn''t always take the likeliest word, or it would always write the same sentence.'
+                Task  = 'Press Write on, and watch the bars change with each word.'; SpotButton = 'Write on'
+                Done  = { $app.Wrote }; Show = { Invoke-LessonButton 'Write on' }
+                After = 'Read it closely. It sounds like its text, but it may not be true, because it only knows which words tend to follow each other. Bigger models with far more text do much better, and can still make things up.'
+            }
+        )
+    }
     @{ Title = 'What it is good for'; Steps = @(
             @{ Title = 'The same recipe, different jobs'
                 Setup = { Open-Lesson Health }
-                Text  = 'Sorting things into groups is one job: digits, spam, a photo of a cat. Predicting a number is another, as in the Disk forecast tab. A third is learning what normal looks like and noticing when something doesn''t fit, as in this Server health lesson. Large language models follow the same recipe too, with billions of weights, and they learn to predict the next piece of text.'
+                Text  = 'Sorting things into groups is one job: digits, spam, a photo of a cat. Guessing what comes next is another, and chat assistants are built on it. A third is learning what normal looks like and noticing when something doesn''t fit, as in this Server health lesson. Predicting a number, such as a price or tomorrow''s temperature, works the same way too.'
             }
             @{ Title = 'When not to use one'
                 Text = 'If you can write the rule yourself, write the rule. A network needs many examples, can''t say why it chose an answer, and can be badly wrong about things unlike its examples. It is also just one kind of machine learning. A decision tree asks a chain of yes or no questions, and nearest neighbors looks up the most similar past cases. For ordinary tables of numbers, those are often a better first try.'
@@ -169,7 +221,7 @@ $chapters = @(
     }
 )
 
-function Format-Share([double]$Share) { "$([math]::Floor($Share * 100 + 1e-6))%" }
+function Format-Share([double]$Share) { "$([math]::Clamp([math]::Round($Share * 100.0), 0.0, $(if ($Share -lt 1) { 99.0 } else { 100.0 })))%" }
 
 function Get-SpotControl($Step) {
     if ($Step.SpotButton) { return $lessonButtons | Where-Object { $_.Text -eq $Step.SpotButton } | Select-Object -First 1 }
@@ -248,7 +300,8 @@ function Show-CourseStep {
 function Update-CourseText {
     $c = $app.Course; $step = Get-CourseStep; $chapter = $chapters[$c.Chapter]
     $task = if ($c.Done) { if ($step.After -is [scriptblock]) { & $step.After } else { $step.After } } else { $step.Task }
-    $guide.Show("Chapter $($c.Chapter + 1) of $($chapters.Count): $($chapter.Title), step $($c.Step + 1) of $($chapter.Steps.Count)", $step.Title, $step.Text, $null, $task, $c.Done, $theme::Amber)
+    $words = if ($step.Text -is [scriptblock]) { & $step.Text } else { $step.Text }
+    $guide.Show("Chapter $($c.Chapter + 1) of $($chapters.Count): $($chapter.Title), step $($c.Step + 1) of $($chapter.Steps.Count)", $step.Title, $words, $null, $task, $c.Done, $theme::Amber)
     if ($step.Curve) { Update-Curve } else { $guide.SetCurve($null, [double]::NaN) }
     $last = $c.Chapter -eq $chapters.Count - 1 -and $c.Step -eq $chapter.Steps.Count - 1
     $buttons = @()

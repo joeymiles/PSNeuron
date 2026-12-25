@@ -20,7 +20,7 @@ The window needs Windows. The module and the example scripts also run on Linux a
 
 ## New to neural networks?
 
-You don't need to know anything beforehand. The window opens with a short course that starts with a single neuron. In each chapter you try the simplest version, see it fail, and add the one idea that gets past the problem: layers, step size, activation curves, and more examples.
+You don't need to know anything beforehand. The window opens with a short course that starts with a single neuron. In each chapter you try the simplest version, see it fail, and add the one idea that gets past the problem: layers, step size, activation curves, more examples, and more context.
 
 Pause whenever you like. The course remembers your place, even after you close the app.
 
@@ -30,7 +30,7 @@ When you explore on your own, the same space is your coach. It measures what you
 
 ## How a car learns to see
 
-A second course, in the **Course** menu, follows the story Andrej Karpathy told at [Tesla AI Day in 2021](https://www.youtube.com/watch?v=3SypMvnQT_s): how a car turns camera pictures into a map of the road. Each of its six stages starts with something simple, shows where it breaks, and adds the idea that fixes it.
+A second course, in the **Courses** menu, follows the story Andrej Karpathy told at [Tesla AI Day in 2021](https://www.youtube.com/watch?v=3SypMvnQT_s): how a car turns camera pictures into a map of the road. Each of its six stages starts with something simple, shows where it breaks, and adds the idea that fixes it.
 
 ![Maps of a tiny road: separate cameras report one truck three times, and one map with memory still knows where a hidden car is](docs/car-vision.png)
 
@@ -45,19 +45,29 @@ A second course, in the **Course** menu, follows the story Andrej Karpathy told 
 
 You train every network yourself, in seconds, and the scores on screen are measured as you go. It all happens in a tiny flat world with eight pixels per camera, so it shows the ideas, not the real system. This course is independent and is not connected to Tesla or Andrej Karpathy.
 
-## Seven lessons
+## Seven lessons to explore
 
 | Lesson | What you see |
 |--------|--------------|
 | **One neuron** | What a neuron is, and how it learns to draw a line |
 | **XOR** | Why a network needs a hidden layer |
 | **Decision map** | A border bending around dots you place yourself |
+| **Troubleshooting** | Paste an error message about a certificate or an SSH key, and see the likely cause, the words that gave it away, and what to check |
 | **Digits** | Draw a number and see if the network can read it |
 | **Server health** | A network that learns what normal looks like and notices when it changes |
-| **Disk forecast** | When a disk will be full, from the sample or your own CSV |
-| **Sine** | Guessing what comes next, one step at a time |
+| **Next word** | Type a few words and see what it expects next, or let it write by itself |
 
-In every lesson you can click a neuron to change its weights, add or remove neurons and layers, and walk one example through the network step by step.
+In every lesson you can click a neuron to change its weights, add or remove neurons and layers, and follow one example through the network step by step.
+
+### From a dot to a cause
+
+On the decision map, two numbers place a dot, and the network finds the border between two colors. In **Troubleshooting**, a support report is the dot. Every word is an input, and the network finds the borders between eight causes, such as an expired certificate or a changed host key. It learns from 128 short reports and is tested on 40 others.
+
+The network only picks the cause. The check and the fix beside it were written by a person. When a problem is of a kind it never learned, it still picks a cause, and the lesson shows you that too. You can also load a CSV of your own reports with the columns `Report` and `Cause`. Everything stays on your computer.
+
+### Guessing the next word
+
+Chat assistants are trained to guess the next piece of text. **Next word** does the same on a tiny scale, with about 100 short sentences. You see why one word of context is not enough, what more context does, and why text that sounds right can still be wrong.
 
 ## Use it in a script
 
@@ -79,7 +89,8 @@ The [examples](examples) folder goes further:
 
 ```powershell
 ./examples/Read-Digits.ps1
-./examples/Get-DiskForecast.ps1 -Path usage.csv -Column UsedGB -SizeGB 1000
+./examples/Find-LikelyCause.ps1 'deploy@web01: Permission denied (publickey).'
+./examples/Write-NextWords.ps1 -Start 'the server'
 ./examples/Find-UnusualRows.ps1 -Path metrics.csv -Column CPU, Memory, Requests
 ./examples/Compare-Engines.ps1
 ```
@@ -91,7 +102,7 @@ The [examples](examples) folder goes further:
 
 Tests check that both end up with the same weights. `Compare-Engines.ps1` shows the difference in speed on your computer.
 
-These networks are small and simple on purpose. They are for learning and light experiments, not a replacement for a full machine learning library. The server readings and the sample disk data are made up.
+These networks are small and simple on purpose. They are for learning and light experiments, not a replacement for a full machine learning library. The server readings, the support reports and the practice sentences are made up.
 
 ## Credits
 

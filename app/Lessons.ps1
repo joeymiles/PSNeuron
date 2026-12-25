@@ -25,12 +25,22 @@ $lessons = [ordered]@{
     Dots   = @{
         Title      = 'Decision map'
         Tab        = 'Decision map'
-        Intro      = 'Separate two colours of dots. Pick a pattern, or left-click for a red dot and right-click for a blue one. Then train and watch the border bend to fit.'
+        Intro      = 'Separate two colors of dots. Pick a pattern, or left-click for a red dot and right-click for a blue one. Then train and watch the border bend to fit.'
         Kind       = 'Classification again. Spam filters and medical screening work the same way, with more inputs than two.'
         Hidden     = @(8, 8); Activation = 'tanh'; Output = 'Sigmoid'; LearningRate = 0.1
         InputNames = @('across', 'up'); OutputNames = @('red?')
         View       = 'Map'; Score = 'Accuracy'; RaceEpochs = 600; Sizes = @(@(), @(2), @(8), @(8, 8))
         Buttons    = @('Circle', 'Moons', 'Spiral', 'Corners', 'Clear')
+    }
+    Fault  = @{
+        Title      = 'Troubleshooting'
+        Tab        = 'Troubleshooting'
+        Intro      = 'On the decision map, two numbers placed a dot, and the network found the border between two colors. Here a support report is the dot. Each word it contains is one input, and the network finds the borders between eight causes of certificate and SSH trouble.'
+        Kind       = 'Classification again, with more inputs and more answers. The network picks a cause. The fix was written by a person.'
+        Hidden     = @(12); Activation = 'tanh'; Output = 'Softmax'; LearningRate = 0.02; Speed = 10
+        InputNames = $null; OutputNames = $null; OnlyActive = $true
+        View       = 'Fault'; Score = 'Unseen reports right'; RaceEpochs = 60; Sizes = @(@(), @(2), @(4), @(12))
+        Buttons    = @('New report', 'Unknown problem', 'Show map', 'Load CSV...')
     }
     Digits = @{
         Title      = 'Handwritten digits'
@@ -52,24 +62,15 @@ $lessons = [ordered]@{
         View       = 'Health'; Score = $null; RaceEpochs = 60; Sizes = @(@(8, 1, 8), @(8, 2, 8), @(8, 4, 8))
         Buttons    = @('Healthy', 'Runaway process', 'Slow replies')
     }
-    Disk   = @{
-        Title      = 'Disk space forecast'
-        Tab        = 'Disk forecast'
-        Intro      = 'When will the disk be full? The network learns the daily changes from the past, then rolls forward. The last days are hidden from it, so you can see how good the guess was. The sample is made up; load your own CSV to try real numbers.'
-        Kind       = 'This is forecasting: predicting a number instead of picking a group.'
-        Hidden     = @(8); Activation = 'tanh'; Output = 'Linear'; LearningRate = 0.01
-        InputNames = @(7..1 | ForEach-Object { "$_ ago" }); OutputNames = @('next')
-        View       = 'Series'; Score = $null; RaceEpochs = 200; Sizes = @(@(), @(2), @(8), @(16))
-        Buttons    = @('Load CSV...', 'Disk size...')
-    }
-    Sine   = @{
-        Title      = 'Sine wave'
-        Tab        = 'Sine wave'
-        Intro      = 'Guess the next point of a wave from the last four. The red line feeds the network its own guesses, so small mistakes add up as it goes.'
-        Kind       = 'Forecasting in its simplest form, on a pattern without any surprises.'
-        Hidden     = @(6); Activation = 'tanh'; Output = 'Linear'; LearningRate = 0.05
-        InputNames = @('4 ago', '3 ago', '2 ago', '1 ago'); OutputNames = @('next')
-        View       = 'Series'; Score = $null; RaceEpochs = 200; Sizes = @(@(), @(2), @(6))
+    Words  = @{
+        Title      = 'Next word'
+        Tab        = 'Next word'
+        Intro      = 'Give it a few words and it guesses the next one. It learns from about 100 short sentences on certificates and keys, one word at a time. Then it can write by itself: guess a word, add it, and guess again.'
+        Kind       = 'Chat assistants are trained on the same task, with billions of weights and far more text. This one has a few thousand, so it can only echo its sentences.'
+        Hidden     = @(16); Activation = 'tanh'; Output = 'Softmax'; LearningRate = 0.05; Speed = 3
+        InputNames = $null; OutputNames = $null; OnlyActive = $true
+        View       = 'Words'; Score = 'Unseen words right'; RaceEpochs = 40; Goal = 0.55; Sizes = @(@(), @(2), @(8), @(16))
+        Buttons    = @('Write on', 'Look back 1', 'Look back 3', 'Load text...')
     }
 }
 
@@ -85,35 +86,41 @@ function Set-DotData([object[]]$Rows) {
     $app.Data = if ($app.Dots.Count) { New-PSNeuronDataset -Rows $app.Dots.ToArray() -InputCount 2 }
 }
 
-function Set-DiskSeries([double[]]$Series, [double]$Limit) {
-    $hidden = [math]::Min(28, [int][math]::Floor($Series.Count * 0.2))
-    $known = $Series[0..($Series.Count - $hidden - 1)]
-    $app.Forecaster = New-PSNeuronForecaster -Series $known -Window 7
-    $app.DiskSeries = $Series
-    $app.DiskLimit = $Limit
-    $app.Data = $app.Forecaster.Data
+function Set-TextLesson($TextLesson) {
+    # One input for each word at each place, and one output for each word that can come next.
+    $app.TextLesson = $TextLesson
+    $app.Lesson.InputNames = [string[]]@(foreach ($p in $TextLesson.LookBack..1) { foreach ($n in $TextLesson.Names) { "$n, $p back" } })
+    $app.Lesson.OutputNames = $TextLesson.Names
+    $app.Data = $TextLesson.Data
+    $app.Test = $TextLesson.Test
 }
 
-function Import-DiskCsv([string]$Path) {
-    # Uses the last column in which every value is a number.
-    $rows = @(Import-Csv -LiteralPath $Path)
-    if ($rows.Count -lt 25) { throw 'The file needs at least 25 rows, one per day, oldest first.' }
-    $names = @($rows[0].PSObject.Properties.Name)
-    [array]::Reverse($names)
-    foreach ($name in $names) {
-        $numbers = [Collections.Generic.List[double]]::new()
-        foreach ($row in $rows) {
-            $v = 0.0
-            if (-not [double]::TryParse($row.$name, 'Float', [cultureinfo]::InvariantCulture, [ref]$v) -or -not [double]::IsFinite($v)) { break }
-            $numbers.Add($v)
-        }
-        if ($numbers.Count -eq $rows.Count) { return , $numbers.ToArray() }
-    }
-    throw 'No column in this file holds a number on every row.'
+function Set-LookBack([int]$Words) {
+    Stop-Training
+    Set-TextLesson (New-PSNeuronTextLesson $app.Text -LookBack $Words)
+    Reset-Network
 }
+
+function Set-ReportLesson($Reports) {
+    $app.Reports = $Reports
+    $app.Lesson.InputNames = $Reports.Names
+    $app.Lesson.OutputNames = $Reports.Causes
+    $app.Data = $Reports.Data
+    $app.Test = $Reports.Test
+    $app.Places = $null
+}
+
+function Show-Report([string]$Text, [int]$Cause, [string]$Kind) {
+    # Cause is the known answer: -1 for a problem outside the lesson, -2 when nobody has said.
+    $app.Report = @{ Text = ($Text -replace "`r?`n", "`r`n"); Cause = $Cause; Kind = $Kind }
+    $view.Fault.Box.Text = $app.Report.Text
+}
+
+function Get-KnownCause { if ($app.Report -and $view.Fault.Box.Text -eq $app.Report.Text) { $app.Report.Cause } else { -2 } }
 
 function Initialize-LessonData {
     $app.Test = $null
+    $app.Own = $null
     $app.Sample = 0
     switch ($app.LessonName) {
         'Neuron' { Set-DotData @(Get-PSNeuronAlertData) }
@@ -131,13 +138,16 @@ function Initialize-LessonData {
             $app.Data = [PSNeuron.Dataset]::new($rows, $rows)
             $app.Reading = $rows[0]
         }
-        'Disk' {
-            $file = Join-Path $PSScriptRoot '..' 'data' 'disk-usage.csv'
-            Set-DiskSeries (Import-DiskCsv $file) 500
+        'Words' {
+            $app.Text = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..' 'data' 'next-word.txt')
+            $app.Writing = 0
+            Set-TextLesson (New-PSNeuronTextLesson $app.Text -LookBack 3)
+            $view.Words.Box.Text = 'the browser checks'
         }
-        'Sine' {
-            $app.SineRows = @(Get-PSNeuronSineForecastData -Window 4 -Count 60)
-            $app.Data = New-PSNeuronDataset -Rows $app.SineRows -InputCount 4
+        'Fault' {
+            Set-ReportLesson (Import-PSNeuronReport)
+            $view.Fault.ShowMap = $false
+            Show-Report $app.Reports.Tests[0].Text $app.Reports.Tests[0].Cause 'test report 1'
         }
     }
 }
@@ -156,6 +166,8 @@ function Get-SampleInput {
             return , $app.Test.Inputs[$app.Sample % $app.Test.Count]
         }
         'Health' { return , $app.Reading }
+        'Words' { return , (ConvertTo-PSNeuronWordInput $app.TextLesson $view.Words.Box.Text) }
+        'Fault' { return , [PSNeuron.Words]::Mark([PSNeuron.Words]::OfReport($view.Fault.Box.Text), $app.Reports.Known) }
     }
     if (-not $app.Data) { return , [float[]](0.5, 0.5) }
     , $app.Data.Inputs[$app.Sample % $app.Data.Count]
@@ -168,19 +180,64 @@ function Get-SampleLabel {
             return "test digit $($app.Sample % $app.Test.Count + 1) (a $([PSNeuron.FastNetwork]::Largest($app.Test.Targets[$app.Sample % $app.Test.Count])))"
         }
         'Health' { return 'the latest reading' }
+        'Words' { return 'your sentence' }
+        'Fault' { if ((Get-KnownCause) -eq -2) { return 'your report' }; return $app.Report.Kind }
     }
     if (-not $app.Data) { return 'the middle of the map' }
     "example $($app.Sample % $app.Data.Count + 1) of $($app.Data.Count)"
 }
 
-function Get-DiskOutlook([double[]]$Ahead) {
-    # Counts from the last real value, because the hidden days have already passed.
-    $passed = $app.DiskSeries.Count - $app.Forecaster.Series.Count
-    if ($app.DiskSeries[-1] -ge $app.DiskLimit) { return 'The disk is already past its size.' }
-    for ($i = $passed; $i -lt $Ahead.Count; $i++) {
-        if ($Ahead[$i] -ge $app.DiskLimit) { return "Forecast: full in about $($i - $passed + 1) days" }
+function Update-Guesses {
+    # The words it can see, and the ones it finds likeliest to come next.
+    $t = $app.TextLesson; $shares = $app.Values[-1]
+    $words = [PSNeuron.Words]::OfText($view.Words.Box.Text)
+    $from = [array]::LastIndexOf($words, '.') + 1
+    $seen = [string[]]@($words | Select-Object -Skip $from | Select-Object -Last $t.LookBack)
+    $best = @(0..($shares.Count - 1) | Sort-Object { -$shares[$_] } | Select-Object -First 8)
+    $view.Words.ShowGuess($t.LookBack, $seen, [bool[]]@($seen | ForEach-Object { $t.Known.ContainsKey($_) }), [string[]]$t.Names[$best], [double[]]$shares[$best], [bool]$app.Net.Epoch)
+}
+
+function Update-Causes([switch]$Full) {
+    $r = $app.Reports; $shares = $app.Values[-1]
+    $row = $app.Values[0]
+    $best = @(0..($shares.Count - 1) | Sort-Object { -$shares[$_] } | Select-Object -First 3)
+    $clues = [PSNeuron.Words]::Clues($app.Net, $row, $best[0])
+    $on = @(for ($i = 0; $i -lt $row.Count; $i++) { if ($row[$i]) { $i } })
+    # Words that hardly move the answer are left out.
+    $decided = @($on | Where-Object { [math]::Abs($clues[$_]) -gt 0.1 } | Sort-Object { -[math]::Abs($clues[$_]) } | Select-Object -First 8)
+    $said = @([PSNeuron.Words]::OfReport($view.Fault.Box.Text) | Select-Object -Unique).Count
+    $known = Get-KnownCause
+    $answer = switch ($known) { -2 { '' } -1 { 'None of its causes fits. It has to pick one anyway.' } default { if ($known -eq $best[0]) { 'Right. It had never seen this report.' } else { "Wrong. The cause was: $($r.Causes[$known])" } } }
+    $advice = $r.Advice[$r.Causes[$best[0]]]
+    # A fix for a problem that it can't know would only mislead.
+    $showFix = $known -ne -1 -and $on.Count
+    $view.Fault.ShowCauses([string[]]$r.Causes[$best], [double[]]$shares[$best], [string[]]@($decided | ForEach-Object { $r.Names[$_] }), [float[]]@($decided | ForEach-Object { $clues[$_] }),
+        "knows $($on.Count) of $said words", $answer, $(if ($known -ge -1) { $known -eq $best[0] }), $(if ($showFix) { $advice.Check }), $(if ($showFix) { $advice.Fix }), [bool]$app.Net.Epoch)
+    if ($view.Fault.ShowMap -and ($Full -or -not $app.Places -or $app.Frame % 3 -eq 0)) {
+        $inside = [PSNeuron.Words]::Inside($app.Net, $r.Data.Inputs)
+        $app.Places = [PSNeuron.Words]::Flatten($inside, $app.Places)
+        $view.Fault.SetMap([PSNeuron.Words]::Place($inside, $app.Places), [int[]]$r.Learn.Cause, $r.Causes, [PSNeuron.Words]::Place([PSNeuron.Words]::Inside($app.Net, [float[][]]@(, $row)), $app.Places)[0])
+        $null = $app.Net.Predict($row)
     }
-    "Forecast: not full within $($Ahead.Count - $passed) days"
+}
+
+function Add-Word([string]$Word) {
+    $text = $view.Words.Box.Text.TrimEnd()
+    # Only the newest sentences are kept, so the box doesn't fill up.
+    if ($text.Length -gt 160 -and $text.EndsWith('.')) { $text = '' }
+    $view.Words.Box.Text = if ($Word -in '.', ',') { "$text$Word" } elseif ($text) { "$text $Word" } else { $Word }
+    $view.Words.Box.SelectionStart = $view.Words.Box.TextLength
+    $view.Words.Box.ScrollToCaret()
+}
+
+function Step-Writing {
+    # Guess a word, add it, and use the longer text for the next guess.
+    $picked = [PSNeuron.Words]::Pick($app.Values[-1], 0.7, $app.Random)
+    $word = $app.TextLesson.Names[$picked]
+    $app.Writing--
+    if ($word -eq '.') { $app.Writing = 0 }
+    Add-Word $word
+    if (-not $app.Writing) { $app.Wrote = $true; Set-Note 'It wrote that' 'Each word was picked by its chance, like drawing from a hat with more tickets for likely words. Press Write on again and it may turn out differently.' }
 }
 
 function Update-LessonView([switch]$Full) {
@@ -204,45 +261,8 @@ function Update-LessonView([switch]$Full) {
             $view.Health.Limit = $app.HealthLimit
             $view.Health.Show($app.Lesson.InputNames, $app.Reading, $app.Values[-1], (Get-PSNeuronSurprise $app.Net $app.Reading), $false)
         }
-        'Series' {
-            if (-not $Full) { return }
-            if ($app.LessonName -eq 'Sine') {
-                $actual = [double[]]@($app.SineRows[0][0..3]; foreach ($r in $app.SineRows) { $r[4] })
-                $guess = [double[]]@((, [double]::NaN) * 4; foreach ($x in $app.Data.Inputs) { $app.Net.Predict($x)[0] })
-                $recent = [Collections.Generic.List[float]]::new([float[]]$app.SineRows[-1][1..4])
-                $ahead = [double[]]@(for ($i = 0; $i -lt 40; $i++) {
-                        $next = $app.Net.Predict($recent.ToArray())[0]
-                        $recent.RemoveAt(0); $recent.Add($next); $next
-                    })
-                $view.Series.Limit = [double]::NaN
-                $view.Series.HiddenFrom = -1
-                $view.Series.Hint = 'Red: the network carries on alone'
-            }
-            else {
-                $f = $app.Forecaster
-                $actual = $app.DiskSeries
-                $guess = [double[]]@((, [double]::NaN) * 8; for ($r = 0; $r -lt $f.Data.Count; $r++) {
-                        $f.Series[$r + 7] + $app.Net.Predict($f.Data.Inputs[$r])[0] * $f.Spread + $f.Mean
-                    })
-                $f.Network = $app.Net
-                $ahead = [double[]]@(Get-PSNeuronForecast $f -Steps ($actual.Count - $f.Series.Count + 90))
-                if ($app.Net.Epoch) {
-                    # How far off the days are that the network never saw. Remembers the best moment so far.
-                    $hidden = $actual.Count - $f.Series.Count
-                    $miss = (0..($hidden - 1) | ForEach-Object { [math]::Abs($ahead[$_] - $actual[$f.Series.Count + $_]) } | Measure-Object -Average).Average
-                    $app.Miss = $miss
-                    if (-not $app.BestMiss -or $miss -lt $app.BestMiss.Miss) { $app.BestMiss = @{ Miss = $miss; Epoch = $app.Net.Epoch } }
-                }
-                # An untrained network can shoot off the page, so the picture stops at a sensible height.
-                $span = [math]::Max($app.DiskLimit, ($actual | Measure-Object -Maximum).Maximum) * 1.3
-                $view.Series.Limit = $app.DiskLimit
-                $view.Series.Unit = 'GB'
-                $view.Series.HiddenFrom = $f.Series.Count
-                $view.Series.Hint = if ($app.Net.Epoch) { Get-DiskOutlook $ahead } else { 'Train to get a forecast' }
-                $ahead = [double[]]@($ahead | ForEach-Object { if ($_ -gt $span -or $_ -lt 0) { [double]::NaN } else { $_ } })
-            }
-            $view.Series.SetSeries($actual, $guess, $ahead)
-        }
+        'Words' { Update-Guesses }
+        'Fault' { Update-Causes -Full:$Full }
     }
 }
 
@@ -260,33 +280,86 @@ function Invoke-LessonButton([string]$Name) {
             Stop-Training
             Set-DotData @()
             Update-Everything
+            Update-Coach -Now
             Set-Note 'Empty map' 'Left-click for red dots, right-click for blue ones. You need some of each.'
         }
         'Test digit' { $app.Sample = Get-Random -Maximum $app.Test.Count; Show-TestDigit }
         'Learn from 60' { Stop-Training; Set-DigitExamples 60; Reset-Network; Set-Note '60 examples' 'A fresh network that only gets to see 60 pictures. Train it, then compare how it does on pictures it has never seen.' }
         'Learn from 1,500' { Stop-Training; Set-DigitExamples 1500; Reset-Network; Set-Note '1,500 examples' 'A fresh network with all the practice pictures. The 297 test pictures stay hidden from it.' }
         'Healthy' { $app.Fault = 'None'; Add-Reading; Set-Note 'Healthy' 'Readings rise and fall together, so the network can repeat them.' }
-        'Runaway process' { $app.Fault = 'RunawayProcess'; Add-Reading; Set-Note 'Runaway process' 'CPU is busy although there are few requests. 72% CPU is fine on its own. The mismatch is what gives it away.' }
+        'Runaway process' { $app.Fault = 'RunawayProcess'; Add-Reading; Set-Note 'Runaway process' 'CPU is busy although there are few requests. A CPU this busy is fine on its own. The mismatch is what gives it away.' }
         'Slow replies' { $app.Fault = 'SlowReplies'; Add-Reading; Set-Note 'Slow replies' 'Replies are slow although the server is quiet. A fixed limit on reply time would miss it.' }
+        'New report' {
+            $app.Sample = ($app.Sample + 1) % $app.Reports.Tests.Count
+            Show-TestReport
+            Set-Note 'A new report' "One of $($app.Reports.Tests.Count) that were kept back. The network has never learned from it, so this is a fair test."
+        }
+        'Unknown problem' {
+            if (-not $app.Reports.Others.Count) { Set-Note 'Nothing to show' 'Your file has no reports without a cause. Type a problem of another kind in the box instead.'; return }
+            $app.Other = (1 + $app.Other) % $app.Reports.Others.Count
+            Show-Report $app.Reports.Others[$app.Other] -1 'a problem of another kind'
+            Set-Note 'A problem of another kind' 'It never learned about this. It can''t say "I don''t know", so it picks one of its causes anyway, and may sound very sure. Being sure and being right are two things.'
+        }
+        { $_ -in 'Show map', 'Show fix' } {
+            $view.Fault.ShowMap = $Name -eq 'Show map'
+            ($lessonButtons | Where-Object Text -eq $Name).Text = $(if ($view.Fault.ShowMap) { 'Show fix' } else { 'Show map' })
+            $lessonButtons | ForEach-Object Invalidate
+            Update-LessonView -Full
+            if ($view.Fault.ShowMap) { Set-Note 'Reports as dots' "A map with $($app.Reports.Names.Count) directions, one per word, can't be drawn. This flattens what the last hidden layer says into two. Some groups overlap here that the network can still tell apart." }
+        }
         'Load CSV...' {
-            $dialog = [Windows.Forms.OpenFileDialog]@{ Filter = 'CSV files (*.csv)|*.csv'; Title = 'One row per day, oldest first' }
-            if ($dialog.ShowDialog($form) -eq 'OK') {
+            $file = Read-FileName 'CSV files (*.csv)|*.csv' 'A CSV with the columns Report and Cause'
+            if ($file) {
+                Stop-Training
                 try {
-                    $series = Import-DiskCsv $dialog.FileName
-                    Set-DiskSeries $series ([math]::Ceiling(($series | Measure-Object -Maximum).Maximum * 1.25))
+                    Set-ReportLesson (Import-PSNeuronReport $file)
                     $app.Sample = 0
+                    $app.Own = { "Your own reports are loaded. Each of the $($app.Reports.Names.Count) words they share is an input, and the network learns which words go with which of your $($app.Reports.Causes.Count) causes. $($app.Reports.Tests.Count) reports are kept back as a test." }
                     Reset-Network
-                    Set-Note 'Your data' "$($series.Count) days loaded. Set the disk size, then press Train."
+                    $lossView.ForgetEarlier()
+                    Show-TestReport
+                    Set-Note 'Your reports' "$($app.Reports.Learn.Count) to learn from, $($app.Reports.Tests.Count) kept back as a test, $($app.Reports.Causes.Count) causes. Press Train."
+                }
+                catch { Set-Note 'That file did not work' "$_ It also takes the optional columns Fix, and Use with Learn or Test." }
+            }
+        }
+        'Write on' {
+            $app.Writing = 14
+            Set-Note 'Writing' 'It guesses a word, adds it, and guesses again from the longer text.'
+        }
+        'Look back 1' { Set-LookBack 1; Set-Note 'One word back' 'A fresh network that sees only the word before. After "the", nearly anything can follow. Train it and see how far it gets.' }
+        'Look back 3' { Set-LookBack 3; Set-Note 'Three words back' 'A fresh network that sees the last three words, so it has three times as many inputs. Train it and compare.' }
+        'Load text...' {
+            $file = Read-FileName 'Text files (*.txt;*.md)|*.txt;*.md' 'Plain text with at least 12 sentences'
+            if ($file) {
+                Stop-Training
+                try {
+                    # A lesson of this size stays quick up to about 5,000 words.
+                    $text = [IO.File]::ReadAllText($file)
+                    $short = $text.Length -gt 30000
+                    if ($short) { $text = $text.Substring(0, 30000) }
+                    Set-TextLesson (New-PSNeuronTextLesson $text -LookBack $app.TextLesson.LookBack)
+                    $app.Text = $text
+                    $app.Own = { "Your own text is loaded. The network learns which word tends to follow the $(if ($app.TextLesson.LookBack -eq 1) { 'one' } else { $app.TextLesson.LookBack }) before it. Every sixth sentence is kept back as a test. Real text uses far more words than the sample, so expect a lower score." }
+                    Reset-Network
+                    $lossView.ForgetEarlier()
+                    $view.Words.Box.Text = ''
+                    Set-Note 'Your text' "$('{0:N0}' -f $app.Data.Count) places to learn from and $($app.TextLesson.Names.Count) different words.$(if ($short) { ' Only the first 30,000 characters are used.' }) Press Train."
                 }
                 catch { Set-Note 'That file did not work' "$_" }
             }
-            $dialog.Dispose()
-        }
-        'Disk size...' {
-            $size = Read-Number 'Disk size in GB' $app.DiskLimit
-            if ($null -ne $size) { $app.DiskLimit = $size; Update-LessonView -Full }
         }
     }
+}
+
+function Read-FileName([string]$Filter, [string]$Title) {
+    $dialog = [Windows.Forms.OpenFileDialog]@{ Filter = $Filter; Title = $Title }
+    try { if ($dialog.ShowDialog($form) -eq 'OK') { $dialog.FileName } } finally { $dialog.Dispose() }
+}
+
+function Show-TestReport {
+    $i = $app.Sample % $app.Reports.Tests.Count
+    Show-Report $app.Reports.Tests[$i].Text $app.Reports.Tests[$i].Cause "test report $($i + 1)"
 }
 
 function Add-Reading {

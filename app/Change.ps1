@@ -105,6 +105,8 @@ function Show-LayerChange($Before) {
     $hint = switch ($app.LessonName) {
         'Neuron' { ' This problem needs only one straight border, so hidden layers mostly add work here.' }
         'XOR' { if ($now.Count) { ' For this puzzle, one hidden layer is enough.' } }
+        'Fault' { ' Adding up the right words is often enough to find a cause, so this lesson works even without hidden layers. Compare settings shows it.' }
+        'Words' { ' Here the first layer gives every word its own set of weights, so words that are used alike can end up with similar ones.' }
         'Health' { ' In this lesson the narrow middle layer matters most: it forces the network to sum up six readings in a few numbers.' }
     }
     if ($now.Count -gt $was.Count) {

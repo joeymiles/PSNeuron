@@ -22,7 +22,7 @@ $app = @{
     LessonName = $null; Lesson = $null; Net = $null; Data = $null; Test = $null; Hidden = @(); Sample = 0; Values = $null
     Running = $false; Owed = 0.0; Frame = 0; Clock = [Diagnostics.Stopwatch]::StartNew(); LastTick = 0.0; Rate = 0.0
     Classic = $null; Order = $null; Position = 0; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
-    Miss = 0.0; BestMiss = $null; Change = $null; Bookmark = $null; Reached = 0; Finished = $false; Course = $null; Seen = @{}; Compared = $false; Spot = $null; StepEpoch = 0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
+    BestUnseen = $null; Unseen = 0.0; Text = $null; TextLesson = $null; Writing = 0; Wrote = $false; Reports = $null; Report = $null; Other = -1; Places = $null; Own = $null; Shown = $null; Change = $null; Bookmark = $null; Reached = 0; Finished = $false; Course = $null; Seen = @{}; Compared = $false; Spot = $null; StepEpoch = 0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
     OldButtons = [Collections.Generic.List[object]]::new()
 }
 . (Join-Path $PSScriptRoot 'Lessons.ps1')
@@ -76,7 +76,7 @@ $btnHelp = New-Button 'Help' { Show-Help } $header
 $network = [PSNeuron.Ui.NetworkView]@{ AccessibleName = 'Network' }
 $lossView = [PSNeuron.Ui.LossView]@{ AccessibleName = 'Loss over time' }
 $view = @{
-    Map = [PSNeuron.Ui.MapView]::new(); Series = [PSNeuron.Ui.SeriesView]::new()
+    Map = [PSNeuron.Ui.MapView]::new(); Words = [PSNeuron.Ui.WordView]::new(); Fault = [PSNeuron.Ui.CauseView]::new()
     Digits = [PSNeuron.Ui.DigitView]::new(); Health = [PSNeuron.Ui.HealthView]::new()
 }
 $stage = [Windows.Forms.Panel]@{ BackColor = $theme::Surface }
@@ -91,7 +91,7 @@ $side = [Windows.Forms.Panel]@{ BackColor = $theme::Surface }
 $form.Controls.Add($side)
 $btnTrain = New-Button 'Train' { if ($app.Running) { Stop-Training } else { Start-Training } } $side -Primary
 $btnStep = New-Button 'Step' { Invoke-Step } $side
-$btnReset = New-Button 'Reset' { Reset-Network; Set-Note 'Fresh start' 'New random weights. The network knows nothing again. The grey line in the graph is the run before.' } $side
+$btnReset = New-Button 'Reset' { Reset-Network; Set-Note 'Fresh start' 'New random weights. The network knows nothing again. The gray line in the graph is the run before.' } $side
 $sldSpeed = [PSNeuron.Ui.Slider]@{ Caption = 'Speed (epochs per second)'; Format = 'N0'; Steps = [double[]](1, 3, 10, 30, 100, 300, 1000, 1e9); Value = 100; AccessibleName = 'Speed' }
 $sldRate = [PSNeuron.Ui.Slider]@{ Caption = 'Learning rate'; Steps = [double[]](0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5); Value = 0.5; AccessibleName = 'Learning rate' }
 $side.Controls.AddRange(@($sldSpeed, $sldRate))
@@ -239,7 +239,7 @@ function Update-Sample {
 
 function Update-Stats {
     $loss = if ($app.Data) { $app.Net.Loss($app.Data) } else { 0 }
-    $lines = @('Epoch {0:N0}' -f $app.Net.Epoch; 'Loss  {0:F6}' -f $loss)
+    $lines = @('Epoch {0:N0}' -f $app.Net.Epoch; $(if ($app.Data) { 'Loss  {0:F6}' -f $loss } else { 'No examples yet' }))
     if ($app.Running) { $lines[0] += '   {0:N0}/s' -f $app.Rate }
     if ($app.Lesson.Score -and $app.Data) { $lines += '{0} {1:P1}' -f $app.Lesson.Score, $app.Net.Accuracy($(if ($app.Test) { $app.Test } else { $app.Data })) }
     $text = $lines -join "`n"
@@ -250,6 +250,16 @@ function Update-Weights {
     if ($weightList.IsBusy) { return }
     $l = $network.SelectedLayer; $n = $network.SelectedIndex
     $size = $app.Net.GetSizes()[$l - 1]
+    $app.Shown = $null
+    if ($l -eq 1 -and $app.Lesson.OnlyActive) {
+        # With an input for every word, only the ones that are on matter now. The bias goes last.
+        $all = $app.Net.GetNeuronWeights(0, $n)
+        $app.Shown = @(for ($i = 0; $i -lt $size; $i++) { if ($app.Values[0][$i]) { $i } }) + $size
+        $weightList.SetWeights([string[]]@(foreach ($i in $app.Shown) { if ($i -eq $size) { 'bias' } else { $app.Lesson.InputNames[$i] } }), [float[]]$all[$app.Shown])
+        $text = if ($app.Net.LayerCount -eq 1) { "Weights into '$($app.Lesson.OutputNames[$n])'" } else { "Weights into H1.$($n + 1), for the words in use" }
+        if ($lblWeights.Text -ne $text) { $lblWeights.Text = $text }
+        return
+    }
     $names = @(for ($i = 0; $i -lt $size; $i++) {
             if ($l -gt 1) { "H$($l - 1).$($i + 1)" } elseif ($app.Lesson.InputNames) { $app.Lesson.InputNames[$i] } else { "px $([math]::Floor($i / 8) + 1),$($i % 8 + 1)" }
         }) + 'bias'
@@ -292,6 +302,7 @@ function Use-Network($Net) {
     $network.InputNames = $app.Lesson.InputNames
     $network.OutputNames = $app.Lesson.OutputNames
     $network.InputPicture = [int]$app.Lesson.InputPicture
+    $network.OnlyActive = [bool]$app.Lesson.OnlyActive
     $network.Connect($Net.GetSizes(), [Delegate]::CreateDelegate([Func[float[][]]], $Net, 'CloneWeights'))
     for ($i = 0; $i -lt $app.Hidden.Count; $i++) {
         $layerRows[$i].Label.Text = "Layer $($i + 1): $($app.Hidden[$i]) neuron$(if ($app.Hidden[$i] -ne 1) { 's' })"
@@ -302,7 +313,8 @@ function Use-Network($Net) {
     $btnDropLayer.Enabled = $app.Hidden.Count -gt 0
     $view.Health.Clear()
     $app.HealthLimit = 0
-    $app.BestMiss = $null
+    $app.BestUnseen = $null
+    $app.Places = $null
     Set-Layout
     $network.SelectedLayer = 1
     $network.SelectedIndex = 0
@@ -315,7 +327,7 @@ function Use-Network($Net) {
 function Reset-Network { $app.Change = $null; Stop-Training; $lossView.KeepAsEarlier(); Use-Network (New-Network) }
 
 function Set-HiddenLayers([int[]]$Hidden, [string]$Heading, [string]$Text) {
-    # A new shape means a new network, so its graph starts over and the old line stays as the grey one.
+    # A new shape means a new network, so its graph starts over and the old line stays as the gray one.
     Stop-Training
     $before = Get-Setup
     $lossView.KeepAsEarlier()
@@ -360,10 +372,13 @@ function Open-Lesson([string]$Name) {
     foreach ($b in $lessonButtons) { $stage.Controls.Remove($b); $b.Dispose() }
     $lessonButtons.Clear()
     foreach ($text in $app.Lesson.Buttons) { $lessonButtons.Add((New-Button $text { Invoke-LessonButton $this.Text } $stage)) }
-    Initialize-LessonData
+    $app.Loading = $true
+    try { Initialize-LessonData } finally { $app.Loading = $false }
+    $sldSpeed.Value = $app.Lesson.Speed ?? 100; Update-SpeedFormat
     $view.Map.CanDraw = $Name -eq 'Dots'
     $view.Map.Hint = if ($Name -eq 'Dots') { 'Left-click: red dot.  Right-click: blue dot.' } else { 'Red side: answers 1.  Blue side: answers 0.' }
     $view.Health.Hint = 'Press Train first. Then pick a fault to see it react.'
+    $view.Words.Hint = 'Type your own start, or press Write on'
     $view.Digits.Hint = 'The network sees the 8 x 8 picture on the left'
     $view.Digits.Clear()
     foreach ($k in $view.Keys) { $view[$k].Visible = $k -eq $app.Lesson.View }
@@ -448,6 +463,7 @@ function Invoke-Frame {
     $drawing = $network.DrawTime + $lossView.DrawTime + $view[$app.Lesson.View].DrawTime
     $timer.Interval = [int][math]::Clamp($drawing, 25, 250)
     if ($app.Lesson.View -eq 'Health' -and $app.Frame % 15 -eq 0) { Add-Reading }
+    if ($app.LessonName -eq 'Words' -and $app.Writing -gt 0 -and $app.Frame % 10 -eq 0) { Step-Writing }
     if (-not $app.Running) { return }
     $now = $app.Clock.Elapsed.TotalSeconds
     $app.Owed = [math]::Min(1e9, $app.Owed + $sldSpeed.Value * ($now - $app.LastTick))
@@ -518,10 +534,16 @@ function Stop-Walk {
 function Move-Sample([int]$By) {
     Stop-Walk
     if ($app.LessonName -eq 'Health') { Add-Reading; return }
+    if ($app.LessonName -eq 'Words') {
+        $app.Sample = ($app.Sample + $By + $app.Data.Count) % $app.Data.Count
+        $view.Words.Box.Text = $app.TextLesson.Starts[$app.Sample]
+        Set-Note 'From its text' "In its sentences, the next word here is `"$($app.TextLesson.Names[[PSNeuron.FastNetwork]::Largest($app.Data.Targets[$app.Sample])])`"."
+        return
+    }
     if (-not $app.Data) { return }
     $count = if ($app.Test) { $app.Test.Count } else { $app.Data.Count }
     $app.Sample = ($app.Sample + $By + $count) % $count
-    if ($app.LessonName -eq 'Digits') { Show-TestDigit } else { Update-Sample }
+    if ($app.LessonName -eq 'Digits') { Show-TestDigit } elseif ($app.LessonName -eq 'Fault') { Show-TestReport } else { Update-Sample }
     Set-Note 'Showing' "The network now shows $(Get-SampleLabel)."
 }
 
@@ -555,6 +577,7 @@ function Show-CourseMenu { Update-CourseMenu; $courseMenu.Show($btnCourse, 0, $b
 function Show-Help {
     $window = [Windows.Forms.Form]@{ Text = 'PSNeuron help'; BackColor = $theme::Surface; ClientSize = [Drawing.Size]::new((Px 600), (Px 560)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true }
     $text = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; BorderStyle = 'None'; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; Text = ($helpText -replace "`r?`n", "`r`n"); Bounds = [Drawing.Rectangle]::new((Px 20), (Px 16), (Px 564), (Px 528)); TabStop = $false }
+    $theme::DarkScrollBars($text)
     $window.Controls.Add($text)
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
     $window.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
@@ -562,33 +585,20 @@ function Show-Help {
     $window.Dispose()
 }
 
-function Read-Number([string]$Question, [double]$Current) {
-    $window = [Windows.Forms.Form]@{ Text = $Question; BackColor = $theme::Surface; ClientSize = [Drawing.Size]::new((Px 300), (Px 104)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false }
-    $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
-    $box = [Windows.Forms.TextBox]@{ Text = "$Current"; Font = $theme::Mono; BackColor = $theme::Surface3; ForeColor = $theme::Text; BorderStyle = 'FixedSingle'; Bounds = [Drawing.Rectangle]::new((Px 16), (Px 16), (Px 268), (Px 26)); AccessibleName = $Question }
-    $ok = [Windows.Forms.Button]@{ Text = 'OK'; DialogResult = 'OK'; FlatStyle = 'Flat'; BackColor = $theme::RedFill; ForeColor = [Drawing.Color]::White; Font = $theme::Bold; Bounds = [Drawing.Rectangle]::new((Px 184), (Px 58), (Px 100), (Px 32)) }
-    $window.Controls.AddRange(@($box, $ok))
-    $window.AcceptButton = $ok
-    $answer = $null
-    $v = 0.0
-    if ($window.ShowDialog($form) -eq 'OK' -and [double]::TryParse($box.Text, [ref]$v) -and $v -gt 0 -and [double]::IsFinite($v)) { $answer = $v }
-    $window.Dispose()
-    $answer
-}
-
 # ---- events ----------------------------------------------------------------
 
 $network.add_NodeClicked({ param($l, $i) Stop-Walk; Select-Neuron $l $i; Set-Note (Get-NeuronName $l $i) (Get-NeuronNote $l $i) })
 $network.add_NodeMenu({ param($l, $i) Stop-Walk; Select-Neuron $l $i; $menu.Show([Windows.Forms.Cursor]::Position) })
-$network.add_EdgeClicked({ param($l, $i, $f) Stop-Walk; Select-Neuron $l $i; $app.Seen.Edge = $true; $weightList.Selected = $f; Set-Note 'This connection' (Get-WeightNote $l $i $f) })
+$network.add_EdgeClicked({ param($l, $i, $f) Stop-Walk; Select-Neuron $l $i; $app.Seen.Edge = $true; $weightList.Selected = $(if ($app.Shown) { [array]::IndexOf($app.Shown, $f) } else { $f }); Set-Note 'This connection' (Get-WeightNote $l $i $f) })
 $network.add_Hovered({
         param($l, $i, $f)
         $network.Tip = if ($l -lt 0) { $null } elseif ($f -ge 0) { Get-WeightNote $l $i $f } else { Get-NeuronNote $l $i }
         $network.Invalidate()
     })
-$weightList.add_WeightSelected({ param($i) if ($i -ge 0) { Set-Note 'This weight' (Get-WeightNote $network.SelectedLayer $network.SelectedIndex $i) } })
+$weightList.add_WeightSelected({ param($i) if ($i -ge 0) { if ($app.Shown) { $i = $app.Shown[$i] }; Set-Note 'This weight' (Get-WeightNote $network.SelectedLayer $network.SelectedIndex $i) } })
 $weightList.add_WeightChanged({
         param($i, $value)
+        if ($app.Shown) { $i = $app.Shown[$i] }
         $app.Net.SetWeight($network.SelectedLayer - 1, $network.SelectedIndex, $i, $value)
         $app.Classic = $null
         Update-Sample
@@ -606,6 +616,18 @@ $view.Map.add_DotAdded({
         Update-Stats
         Update-Coach -Now
     })
+$view.Words.add_WordPicked({ param($word) $app.Writing = 0; Add-Word $word })
+foreach ($v in $view.Words, $view.Fault) {
+    $v.Box.add_TextChanged({
+            # Not while a lesson is opening, because its network isn't there yet.
+            if ($app.Loading -or $this.Parent -ne $view[$app.Lesson.View]) { return }
+            Stop-Walk
+            Update-Sample
+            Update-LessonView -Full
+            Update-Weights
+            if (-not $app.Course -or (Get-CourseStep).Curve) { Update-Curve }
+        })
+}
 $view.Digits.add_Drawn({ Update-Sample; $view.Digits.ShowAnswer($app.Values[-1]) })
 
 $timer = [Windows.Forms.Timer]@{ Interval = 33 }

@@ -35,14 +35,14 @@ function Get-WalkSteps {
     # Follows one example through the network. Big layers show only their strongest parts.
     $steps = [Collections.Generic.List[object]]::new()
     $add = { param($l, $i, $f, $t) $steps.Add([pscustomobject]@{ Layer = $l; Index = $i; From = $f; Text = $t }) }
-    if ($app.Values[0].Count -le 8) {
-        for ($i = 0; $i -lt $app.Values[0].Count; $i++) { & $add 0 $i -1 (Get-NeuronNote 0 $i) }
-    }
+    $inputs = @(0..($app.Values[0].Count - 1) | Where-Object { -not $app.Lesson.OnlyActive -or $app.Values[0][$_] })
+    if ($inputs.Count -le 8) { foreach ($i in $inputs) { & $add 0 $i -1 (Get-NeuronNote 0 $i) } }
     for ($l = 1; $l -le $app.Net.LayerCount; $l++) {
         $size = $app.Values[$l - 1].Count
         $neurons = 0..($app.Values[$l].Count - 1) | Sort-Object { -[math]::Abs($app.Values[$l][$_]) } | Select-Object -First 4 | Sort-Object
         foreach ($n in $neurons) {
-            $sources = 0..($size - 1) | Sort-Object { -[math]::Abs($app.Net.GetWeight($l - 1, $n, $_) * $app.Values[$l - 1][$_]) } | Select-Object -First 3 | Sort-Object
+            # An input at 0 adds nothing, whatever its weight is, so long lists leave those out.
+            $sources = 0..($size - 1) | Where-Object { $size -le 8 -or $app.Values[$l - 1][$_] -ne 0 } | Sort-Object { -[math]::Abs($app.Net.GetWeight($l - 1, $n, $_) * $app.Values[$l - 1][$_]) } | Select-Object -First 3 | Sort-Object
             foreach ($s in $sources) { & $add $l $n $s (Get-WeightNote $l $n $s) }
             & $add $l $n -1 (Get-NeuronNote $l $n)
         }
@@ -84,6 +84,7 @@ WORDS
 - Backpropagation: working out each weight's share of the blame, from the answer back to the inputs.
 - Overfitting: remembering the examples instead of learning from them.
 - Backbone and heads: one shared first part of a network, and small parts on top that each answer one question.
+- Next word: the task chat assistants are trained on. Guess a word, add it, and guess again.
 - Attention: each part of the answer learns which inputs to look at, and how much.
 
 HOW TO GET BETTER RESULTS
@@ -91,6 +92,8 @@ Change one thing at a time. If the loss jumps around, lower the learning rate. I
 
 THINGS TO TRY
 - Click a neuron, then drag its weights and watch the answer change.
+- In Troubleshooting, paste an error message of your own and see which words decide the answer. Nothing you type leaves this computer.
+- In Next word, load a text of your own and let it write in that style.
 - Double-click a weight's number to type a value.
 - Right-click a neuron to randomize it or clear its bias.
 - Switch the engine to PowerShell. It does the same arithmetic in code you can read, and shows why the C# engine exists.

@@ -13,7 +13,7 @@ $data = @{
     XOR    = New-PSNeuronDataset -Rows (Get-PSNeuronXorData) -InputCount 2
     Circle = New-PSNeuronDataset -Rows (Get-PSNeuronDotData) -InputCount 2
     Spiral = New-PSNeuronDataset -Rows (Get-PSNeuronDotData -Pattern Spiral) -InputCount 2
-    Sine   = New-PSNeuronDataset -Rows (Get-PSNeuronSineForecastData -Window 4 -Count 60) -InputCount 4
+    Sine   = New-PSNeuronDataset -Rows @(for ($i = 0; $i -lt 60; $i++) { , [float[]]@(0..4 | ForEach-Object { 0.5 + 0.5 * [math]::Sin(($i + $_) * 0.25) }) }) -InputCount 4
     Health = [PSNeuron.Dataset]::new($readings, $readings)
     Digits = $digits.Train.Slice(0, 500)
     Few    = $digits.Train.Slice(0, 60)

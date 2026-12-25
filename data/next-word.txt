@@ -1,0 +1,103 @@
+# One sentence per line. Every sixth one is kept back as a test.
+the browser asks the server for a page .
+the browser asks the server for the certificate .
+the server sends the certificate to the browser .
+the server sends the intermediate to the browser .
+the server sends the page to the browser .
+the server keeps the private key .
+the server shows the certificate to every browser .
+the browser checks the name on the certificate .
+the browser checks the date on the certificate .
+the browser checks who signed the certificate .
+the browser checks who signed the intermediate .
+the browser trusts the root .
+the browser trusts the intermediate because the root signed it .
+the browser trusts the certificate because the intermediate signed it .
+the root signs the intermediate .
+the intermediate signs the certificate .
+the root signed the intermediate .
+the intermediate signed the certificate .
+the certificate holds the name of the server .
+the certificate holds the public key of the server .
+the certificate holds the date when it ends .
+the certificate shows who signed it .
+if the name is wrong , the browser shows a warning .
+if the date is wrong , the browser shows a warning .
+if the certificate has ended , the browser shows a warning .
+if the certificate is old , the browser shows a warning .
+if the intermediate is missing , the browser may show a warning .
+if the root is missing , the browser shows a warning .
+if the certificate is good , the browser shows the page .
+if the name is right , the browser also checks the date .
+if the date is right , the browser also checks who signed it .
+the user makes a new key pair .
+the user makes a new certificate .
+a key pair has a public key and a private key .
+the user keeps the private key .
+the user keeps the private key secret .
+the user sends the public key to the server .
+the user copies the public key to the server .
+the server keeps the public key of the user .
+the server checks the public key of the user .
+the server never asks for the private key .
+the user never sends the private key to the server .
+the user never sends the private key to anyone .
+the server never sends the private key to the browser .
+the server never sends the private key to anyone .
+the private key stays with the user .
+the private key stays on the server .
+the public key can go to anyone .
+the certificate can go to anyone .
+the public key is in the certificate .
+the private key is not in the certificate .
+the name of the server is in the certificate .
+the date is in the certificate .
+the browser may show a warning .
+the user signs a message with the private key .
+the server signs a message with the private key .
+the server checks the message with the public key .
+the browser checks the message with the public key .
+the browser checks the message with the key in the certificate .
+if the message is right , the server lets the user in .
+if the message is wrong , the server keeps the user out .
+if the public key is missing , the server keeps the user out .
+if the private key is missing , the user makes a new key pair .
+if the private key is lost , the user makes a new key pair .
+if the private key is lost , the server needs a new certificate .
+if the certificate is old , the server needs a new certificate .
+if the name is wrong , the server needs a new certificate .
+if the date is wrong , the server needs a new certificate .
+if the intermediate is missing , the server sends the certificate without it .
+if the root is missing , the browser trusts nothing it signed .
+if anyone has the private key , the user makes a new key pair .
+if anyone has the private key , the server needs a new certificate .
+the browser remembers the name of the server .
+the user remembers the name of the server .
+the user checks the name of the server .
+the user checks the date on the certificate .
+the user checks the warning .
+the user asks the server for a page .
+the user asks the browser for a page .
+the server asks the intermediate for a certificate .
+the server asks the intermediate for a new certificate .
+the server sends the public key to the intermediate .
+the intermediate checks the name of the server .
+the intermediate checks the public key of the server .
+the intermediate sends the new certificate to the server .
+the server shows the new certificate to every browser .
+the server keeps the new certificate and the private key .
+the browser checks the date on the new certificate .
+the browser checks the name on the new certificate .
+the browser trusts the new certificate because the intermediate signed it .
+the browser shows a warning because the name is wrong .
+the browser shows a warning because the date is wrong .
+the browser shows a warning because the certificate is old .
+the browser shows a warning because the certificate has ended .
+the browser shows a warning because the intermediate is missing .
+the browser shows the page because the certificate is good .
+the server lets the user in because the message is right .
+the server keeps the user out because the message is wrong .
+the server keeps the user out because the public key is missing .
+the user sees a warning because the certificate is old .
+the user sees a warning because the name is wrong .
+the user sees the page because the certificate is good .

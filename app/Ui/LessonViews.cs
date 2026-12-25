@@ -27,7 +27,7 @@ namespace PSNeuron.Ui
             Invalidate();
         }
 
-        /// <summary>Keeps the current line as a grey one, so the next run can be compared with it.</summary>
+        /// <summary>Keeps the current line as a gray one, so the next run can be compared with it.</summary>
         public void KeepAsEarlier()
         {
             if (history.Length < 10 || history.Any(v => double.IsNaN(v) || double.IsInfinity(v))) return;
@@ -68,7 +68,7 @@ namespace PSNeuron.Ui
                     old[k] = new PointF(r.X + r.Width * i / Math.Max(1, history.Length - 1), r.Bottom - (float)(earlier[i] / top) * r.Height);
                 }
                 using (var p = new Pen(Theme.Muted, Px(1.5)) { DashStyle = DashStyle.Dash }) g.DrawLines(p, old);
-                Theme.Write(g, "grey: the run before", Theme.MonoSmall, Theme.Muted, new RectangleF(r.X, r.Y - Px(2), r.Width, Px(16)), StringAlignment.Far, StringAlignment.Near);
+                Theme.Write(g, "gray: the run before", Theme.MonoSmall, Theme.Muted, new RectangleF(r.X, r.Y - Px(2), r.Width, Px(16)), StringAlignment.Far, StringAlignment.Near);
             }
             int n = history.Length, points = Math.Min(n, Math.Max(2, (int)r.Width / 2));
             var line = new PointF[points];
@@ -101,7 +101,7 @@ namespace PSNeuron.Ui
         }
     }
 
-    /// <summary>Two colours of dots and the areas the network gives to each.</summary>
+    /// <summary>Two colors of dots and the areas the network gives to each.</summary>
     public sealed class MapView : Canvas
     {
         const int Grid = 56;
@@ -109,7 +109,7 @@ namespace PSNeuron.Ui
         float[][] dots = new float[0][];
         public bool CanDraw { get; set; }
         public string Hint { get; set; }
-        /// <summary>x, y (0 to 1) and the colour, 0 or 1.</summary>
+        /// <summary>x, y (0 to 1) and the color, 0 or 1.</summary>
         public event Action<float, float, int> DotAdded;
 
         public void SetLesson(Func<float[], float[]> network, float[][] rows) { predict = network; dots = rows; Invalidate(); }
@@ -178,87 +178,6 @@ namespace PSNeuron.Ui
                 if (dots.Length <= 8) Theme.Write(g, dot[2].ToString("0"), Theme.MonoSmall, Theme.Back, new RectangleF(c.X - d * 2, c.Y - d, d * 4, d * 2), StringAlignment.Center, StringAlignment.Center);
             }
             Theme.Write(g, Hint, Theme.Small, Theme.Muted, new RectangleF(Px(8), r.Bottom + Px(4), Width - Px(16), Px(20)), StringAlignment.Center, StringAlignment.Center);
-        }
-    }
-
-    /// <summary>A line of real values with the network's guesses on top.</summary>
-    public sealed class SeriesView : Canvas
-    {
-        double[] actual = new double[0], guess = new double[0], ahead = new double[0];
-        public string Hint { get; set; }
-        public string Unit { get; set; }
-        /// <summary>A level worth watching, such as a full disk. NaN draws nothing.</summary>
-        public double Limit { get; set; }
-        /// <summary>Values from here on were hidden during training. -1 for none.</summary>
-        public int HiddenFrom { get; set; }
-
-        public SeriesView() { Limit = double.NaN; HiddenFrom = -1; Unit = ""; }
-
-        /// <summary>Guesses line up with the actual values; NaN leaves a gap. Ahead starts at aheadFrom.</summary>
-        public void SetSeries(double[] actualValues, double[] guesses, double[] aheadValues)
-        {
-            actual = actualValues; guess = guesses; ahead = aheadValues;
-            Invalidate();
-        }
-
-        protected override void Draw(Graphics g)
-        {
-            g.Clear(Theme.Surface);
-            Theme.Heading(g, "Real values and guesses", Px(16), Px(14));
-            if (actual.Length == 0) return;
-            var r = new RectangleF(Px(50), Px(64), Math.Max(1, Width - Px(68)), Math.Max(1, Height - Px(96)));
-            int start = HiddenFrom >= 0 ? HiddenFrom : actual.Length, total = Math.Max(actual.Length, start + ahead.Length);
-            var all = actual.Concat(guess).Concat(ahead).Where(v => !double.IsNaN(v)).ToList();
-            if (!double.IsNaN(Limit)) all.Add(Limit);
-            double low = all.Min(), high = all.Max(), pad = Math.Max(1e-6, (high - low) * 0.06);
-            low -= pad; high += pad;
-            Func<int, double, PointF> at = (i, v) => new PointF(r.X + r.Width * i / Math.Max(1, total - 1), r.Bottom - (float)((v - low) / (high - low)) * r.Height);
-
-            double tick = Math.Pow(10, Math.Floor(Math.Log10((high - low) / 3)));
-            if ((high - low) / tick > 12) tick *= 5; else if ((high - low) / tick > 6) tick *= 2;
-            for (double v = Math.Ceiling(low / tick) * tick; v <= high; v += tick)
-            {
-                float y = at(0, v).Y;
-                using (var p = new Pen(Theme.Line)) g.DrawLine(p, r.X, y, r.Right, y);
-                Theme.Write(g, v.ToString(tick >= 1 ? "0" : "0.0#"), Theme.MonoSmall, Theme.Muted, new RectangleF(0, y - Px(8), Px(44), Px(16)), StringAlignment.Far, StringAlignment.Center);
-            }
-            if (HiddenFrom >= 0 && HiddenFrom < actual.Length)
-            {
-                float x = at(HiddenFrom, low).X;
-                using (var b = new SolidBrush(Color.FromArgb(16, 255, 255, 255))) g.FillRectangle(b, x, r.Y, at(actual.Length - 1, low).X - x, r.Height);
-                Theme.Write(g, "hidden from it", Theme.MonoSmall, Theme.Muted, new RectangleF(x + Px(2), r.Y, Px(120), Px(16)), StringAlignment.Near, StringAlignment.Near);
-            }
-            if (!double.IsNaN(Limit))
-            {
-                float y = at(0, Limit).Y;
-                using (var p = new Pen(Theme.Amber, Px(1.5)) { DashStyle = DashStyle.Dash }) g.DrawLine(p, r.X, y, r.Right, y);
-                Theme.Write(g, "full: " + Limit.ToString("0") + " " + Unit, Theme.MonoSmall, Theme.Amber, new RectangleF(r.X + Px(4), y + Px(2), Px(140), Px(16)), StringAlignment.Near, StringAlignment.Near);
-            }
-            Line(g, actual, 0, Theme.Text2, 2, DashStyle.Solid, at);
-            Line(g, guess, 0, Theme.Blue, 1.6, DashStyle.Solid, at);
-            // Start from the last real value so the two lines join.
-            Line(g, new[] { actual[start - 1] }.Concat(ahead).ToArray(), start - 1, Theme.RedText, 2.4, DashStyle.Solid, at);
-
-            float lx = Px(16);
-            foreach (var item in new[] { Tuple.Create(Theme.Text2, "real"), Tuple.Create(Theme.Blue, "next-step guess"), Tuple.Create(Theme.RedText, "forecast") })
-            {
-                using (var p = new Pen(item.Item1, Px(3))) g.DrawLine(p, lx, Px(46), lx + Px(16), Px(46));
-                using (var b = new SolidBrush(Theme.Text2)) g.DrawString(item.Item2, Theme.MonoSmall, b, lx + Px(20), Px(39));
-                lx += Px(34) + g.MeasureString(item.Item2, Theme.MonoSmall).Width;
-            }
-            Theme.Write(g, Hint, Theme.Small, Theme.Text2, new RectangleF(Px(8), Height - Px(26), Width - Px(16), Px(20)), StringAlignment.Center, StringAlignment.Center);
-        }
-
-        static void Line(Graphics g, double[] v, int from, Color color, double width, DashStyle dash, Func<int, double, PointF> at)
-        {
-            var part = new List<PointF>();
-            using (var p = new Pen(color, Px(width)) { DashStyle = dash, LineJoin = LineJoin.Round })
-                for (int i = 0; i <= v.Length; i++)
-                {
-                    if (i < v.Length && !double.IsNaN(v[i])) { part.Add(at(from + i, v[i])); continue; }
-                    if (part.Count > 1) g.DrawLines(p, part.ToArray());
-                    part.Clear();
-                }
         }
     }
 

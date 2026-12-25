@@ -1,0 +1,282 @@
+// The pictures beside the network in the two lessons that work with text.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace PSNeuron.Ui
+{
+    /// <summary>A picture with a box to type or paste into at the top.</summary>
+    public abstract class TextCanvas : Canvas
+    {
+        public TextBox Box { get; private set; }
+        protected virtual int BoxHeight { get { return Px(70); } }
+
+        protected TextCanvas(string name)
+        {
+            AccessibleName = name;
+            Box = new TextBox
+            {
+                Multiline = true, BorderStyle = BorderStyle.None, BackColor = Theme.Back, ForeColor = Theme.Text, Font = Theme.Body,
+                AccessibleName = name, HideSelection = false, MaxLength = 6000
+            };
+            Theme.DarkScrollBars(Box);
+            Box.GotFocus += delegate { Invalidate(); };
+            Box.LostFocus += delegate { Invalidate(); };
+            Controls.Add(Box);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (Box != null) Box.SetBounds(Px(22), Px(43), Math.Max(1, Width - Px(44)), BoxHeight - Px(10));
+        }
+
+        /// <summary>The frame around the box, in the colors of the rest of the window.</summary>
+        protected void DrawBox(Graphics g)
+        {
+            using (var path = Theme.Round(new RectangleF(Px(16), Px(38), Width - Px(32), BoxHeight), Px(5)))
+            {
+                using (var b = new SolidBrush(Theme.Back)) g.FillPath(b, path);
+                using (var p = new Pen(Box.Focused ? Theme.Amber : Theme.LineStrong)) g.DrawPath(p, path);
+            }
+        }
+
+        protected float BelowBox { get { return Px(38) + BoxHeight + Px(8); } }
+
+        /// <summary>Draws a word in a small frame and returns where the next one can start.</summary>
+        protected static float Chip(Graphics g, string text, float x, float y, Color edge, Color ink)
+        {
+            float w = g.MeasureString(text, Theme.Small).Width + Px(10);
+            using (var path = Theme.Round(new RectangleF(x, y, w, Px(22)), Px(4)))
+            {
+                using (var b = new SolidBrush(Theme.Mix(Theme.Surface2, edge, 0.22))) g.FillPath(b, path);
+                using (var p = new Pen(edge)) g.DrawPath(p, path);
+            }
+            Theme.Write(g, text, Theme.Small, ink, new RectangleF(x, y, w, Px(22)), StringAlignment.Center, StringAlignment.Center);
+            return x + w + Px(5);
+        }
+
+        protected static void Bar(Graphics g, string name, double share, float x, float y, float width, float height, float nameWidth, bool first)
+        {
+            Theme.Write(g, name, Theme.Small, first ? Theme.Text : Theme.Text2, new RectangleF(x, y, nameWidth, height), StringAlignment.Near, StringAlignment.Center);
+            float left = x + nameWidth + Px(4), room = width - nameWidth - Px(50), h = Math.Min(height - Px(5), Px(16)), top = y + (height - h) / 2;
+            using (var b = new SolidBrush(Theme.Surface3)) g.FillRectangle(b, left, top, room, h);
+            using (var b = new SolidBrush(first ? Theme.RedFill : Theme.LineStrong)) g.FillRectangle(b, left, top, room * (float)share, h);
+            Theme.Write(g, share.ToString("P0"), Theme.MonoSmall, first ? Theme.Text : Theme.Muted, new RectangleF(left + room, y, Px(46), height), StringAlignment.Far, StringAlignment.Center);
+        }
+    }
+
+    /// <summary>The start of a sentence, and how likely the network finds each next word.</summary>
+    public sealed class WordView : TextCanvas
+    {
+        const int Rows = 8;
+        string[] seen = new string[0], likely = new string[0];
+        bool[] known = new bool[0];
+        double[] shares = new double[0];
+        int lookBack = 3, over = -1;
+        bool trained;
+        public string Hint { get; set; }
+        /// <summary>A click on one of the guesses.</summary>
+        public event Action<string> WordPicked;
+
+        public WordView() : base("Start of a sentence") { }
+
+        public void ShowGuess(int places, string[] words, bool[] isKnown, string[] next, double[] nextShares, bool isTrained)
+        {
+            lookBack = places; seen = words; known = isKnown; likely = next; shares = nextShares; trained = isTrained;
+            Invalidate();
+        }
+
+        RectangleF Row(int i)
+        {
+            float top = BelowBox + Px(82), h = Math.Min(Px(30), (Height - Px(28) - top) / Rows);
+            return new RectangleF(Px(16), top + h * i, Width - Px(32), h);
+        }
+        int RowAt(Point p) { for (int i = 0; i < Math.Min(Rows, likely.Length); i++) if (Row(i).Contains(p)) return i; return -1; }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int now = RowAt(e.Location);
+            if (now != over) { over = now; Cursor = now >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { over = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            int i = RowAt(e.Location);
+            if (i >= 0 && WordPicked != null) WordPicked(likely[i]);
+            base.OnMouseDown(e);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            g.Clear(Theme.Surface);
+            Theme.Heading(g, "Start a sentence", Px(16), Px(14));
+            DrawBox(g);
+            float y = BelowBox;
+            Theme.Write(g, lookBack == 1 ? "It sees only the last word:" : "It sees only the last " + lookBack + " words:", Theme.Small, Theme.Text2, new RectangleF(Px(16), y, Width - Px(32), Px(18)), StringAlignment.Near, StringAlignment.Center);
+            float x = Px(16);
+            if (seen.Length == 0) Theme.Write(g, "none, so this is how a sentence starts", Theme.Small, Theme.Muted, new RectangleF(x, y + Px(20), Width - Px(32), Px(22)), StringAlignment.Near, StringAlignment.Center);
+            for (int i = 0; i < seen.Length; i++) x = Chip(g, known[i] ? seen[i] : seen[i] + " (new to it)", x, y + Px(20), known[i] ? Theme.Red : Theme.Amber, known[i] ? Theme.Text : Theme.Amber);
+            Theme.Write(g, trained ? "What it expects next. Click a word to add it." : "Not trained yet, so these are random.", Theme.Small, Theme.Text2, new RectangleF(Px(16), y + Px(58), Width - Px(32), Px(18)), StringAlignment.Near, StringAlignment.Center);
+            for (int i = 0; i < Math.Min(Rows, likely.Length); i++)
+            {
+                var r = Row(i);
+                if (i == over) using (var b = new SolidBrush(Theme.Surface2)) g.FillRectangle(b, r);
+                Bar(g, likely[i] == "." ? "(end of sentence)" : likely[i] == "," ? "(comma)" : likely[i], shares[i], r.X, r.Y, r.Width, r.Height, Px(120), i == 0);
+            }
+            Theme.Write(g, Hint, Theme.Small, Theme.Text2, new RectangleF(Px(8), Height - Px(24), Width - Px(16), Px(20)), StringAlignment.Center, StringAlignment.Center);
+        }
+    }
+
+    /// <summary>A support report with its likely causes, or all reports as dots on a map.</summary>
+    public sealed class CauseView : TextCanvas
+    {
+        static readonly Color[] Colors = {
+            Theme.Blue, Theme.Amber, Theme.Green, Color.FromArgb(190, 140, 240), Color.FromArgb(90, 210, 215), Theme.RedText,
+            Color.FromArgb(240, 140, 60), Color.FromArgb(240, 150, 200), Color.FromArgb(200, 215, 90), Color.FromArgb(150, 160, 175), Color.FromArgb(120, 130, 250), Color.FromArgb(200, 160, 120)
+        };
+        string[] causes = new string[0], words = new string[0];
+        double[] shares = new double[0];
+        float[] clues = new float[0];
+        string check = "", fix = "", answer = "", reading = "";
+        bool? right;
+        bool trained;
+        float[][] dots = new float[0][];
+        int[] groups = new int[0];
+        string[] groupNames = new string[0];
+        float[] here;
+        bool map;
+
+        public bool ShowMap { get { return map; } set { map = value; Invalidate(); } }
+
+        // A small window needs the room for the fix.
+        protected override int BoxHeight { get { return (int)Math.Clamp(Height * 0.19, Px(56), Px(110)); } }
+
+        public CauseView() : base("Support report") { Box.Font = Theme.Small; Box.TextChanged += delegate { FitScrollBar(); }; }
+
+        // A scroll bar only when the report is longer than the box.
+        void FitScrollBar()
+        {
+            int height = TextRenderer.MeasureText(Box.Text + "\n", Box.Font, new Size(Math.Max(1, Box.Width - Px(20)), 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+            var bars = height > Box.Height + Box.Font.Height ? ScrollBars.Vertical : ScrollBars.None;
+            if (Box.ScrollBars == bars) return;
+            int at = Box.SelectionStart;
+            Box.ScrollBars = bars;
+            Box.SelectionStart = at;
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (Box != null) FitScrollBar(); }
+
+        public void ShowCauses(string[] likely, double[] likelyShares, string[] decided, float[] strength, string howMuch, string knownAnswer, bool? isRight, string checkText, string fixText, bool isTrained)
+        {
+            causes = likely; shares = likelyShares; words = decided; clues = strength; reading = howMuch; answer = knownAnswer; right = isRight; check = checkText; fix = fixText; trained = isTrained;
+            Invalidate();
+        }
+
+        /// <summary>Places are across and up in any scale. The last argument is the report in the box.</summary>
+        public void SetMap(float[][] places, int[] cause, string[] names, float[] report)
+        {
+            dots = places; groups = cause; groupNames = names; here = report;
+            Invalidate();
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            g.Clear(Theme.Surface);
+            Theme.Heading(g, "Paste or type a report", Px(16), Px(14));
+            DrawBox(g);
+            if (map) DrawMap(g); else DrawAnswer(g, true);
+        }
+
+        /// <summary>How much room the answer needs from the top, to check that it all fits.</summary>
+        public float ContentHeight(Graphics g) { return DrawAnswer(g, false); }
+
+        float DrawAnswer(Graphics g, bool draw)
+        {
+            float y = BelowBox, x = Px(16), w = Width - Px(32);
+            if (draw)
+            {
+                for (int i = 0; i < causes.Length; i++) Bar(g, causes[i], shares[i], x, y + Px(21) * i, w, Px(21), Px(164), i == 0);
+                y += Px(21) * 3 + Px(3);
+                if (!trained)
+                {
+                    Theme.Write(g, "Not trained yet, so this is a random guess. Press Train.", Theme.Small, Theme.Text2, new RectangleF(x, y, w, Px(20)), StringAlignment.Near, StringAlignment.Center);
+                    return y;
+                }
+                Theme.Write(g, "Words that decided it", Theme.Small, Theme.Text2, new RectangleF(x, y, w, Px(18)), StringAlignment.Near, StringAlignment.Center);
+                Theme.Write(g, reading, Theme.MonoSmall, Theme.Muted, new RectangleF(x, y, w, Px(18)), StringAlignment.Far, StringAlignment.Center);
+                float cx = x;
+                for (int i = 0; i < words.Length; i++)
+                {
+                    if (cx + g.MeasureString(words[i], Theme.Small).Width + Px(10) > Width - Px(12)) break;
+                    cx = Chip(g, words[i], cx, y + Px(20), clues[i] > 0 ? Theme.Red : Theme.Blue, Theme.Text);
+                }
+                if (words.Length == 0) Theme.Write(g, "none: it knows no word of this report", Theme.Small, Theme.Amber, new RectangleF(x, y + Px(20), w, Px(22)), StringAlignment.Near, StringAlignment.Center);
+            }
+            else y += Px(21) * 3 + Px(3);
+            y += Px(47);
+            if (!string.IsNullOrEmpty(answer))
+            {
+                if (draw) Theme.Write(g, answer, Theme.Small, right == true ? Theme.Green : Theme.Amber, new RectangleF(x, y, w, Px(18)), StringAlignment.Near, StringAlignment.Center);
+                y += Px(20);
+            }
+            if (string.IsNullOrEmpty(fix)) return y;
+            if (draw) using (var p = new Pen(Theme.Line)) g.DrawLine(p, x, y, x + w, y);
+            y += Px(5);
+            y = Part(g, "Check it, with your own names", check, Theme.MonoSmall, x, y, w, draw);
+            return Part(g, "Fix, written by a person", fix, Theme.Small, x, y, w, draw);
+        }
+
+        static float Part(Graphics g, string title, string text, Font font, float x, float y, float w, bool draw)
+        {
+            if (string.IsNullOrEmpty(text)) return y;
+            float h = g.MeasureString(text, font, (int)w).Height;
+            if (draw)
+            {
+                Theme.Write(g, title, Theme.Small, Theme.Amber, new RectangleF(x, y, w, Px(17)), StringAlignment.Near, StringAlignment.Near);
+                Theme.Write(g, text, font, Theme.Text, new RectangleF(x, y + Px(16), w, h + Px(2)), StringAlignment.Near, StringAlignment.Near);
+            }
+            return y + Px(16) + h + Px(4);
+        }
+
+        void DrawMap(Graphics g)
+        {
+            var r = new RectangleF(Px(16), BelowBox + Px(2), Width - Px(32), Height - BelowBox - Px(28));
+            using (var b = new SolidBrush(Theme.Back)) g.FillRectangle(b, r);
+            using (var p = new Pen(Theme.LineStrong)) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height);
+            Theme.Write(g, trained ? "Dots: practice reports. Amber ring: the report above." : "Not trained yet, so the causes are still mixed up.", Theme.Small, Theme.Text2, new RectangleF(Px(8), Height - Px(24), Width - Px(16), Px(20)), StringAlignment.Center, StringAlignment.Center);
+            if (dots.Length == 0) return;
+            float left = dots.Min(d => d[0]), right = dots.Max(d => d[0]), low = dots.Min(d => d[1]), high = dots.Max(d => d[1]);
+            var inner = RectangleF.Inflate(r, -Px(40), -Px(20));
+            Func<float[], PointF> at = d => new PointF(
+                Math.Clamp(inner.X + inner.Width * (d[0] - left) / Math.Max(1e-6f, right - left), r.X + Px(8), r.Right - Px(8)),
+                Math.Clamp(inner.Bottom - inner.Height * (d[1] - low) / Math.Max(1e-6f, high - low), r.Y + Px(8), r.Bottom - Px(8)));
+            for (int i = 0; i < dots.Length; i++)
+            {
+                var c = at(dots[i]);
+                using (var b = new SolidBrush(Colors[groups[i] % Colors.Length])) g.FillEllipse(b, c.X - Px(4), c.Y - Px(4), Px(8), Px(8));
+            }
+            // Names go where their dots are, and move down when another name is already there.
+            var taken = new List<RectangleF>();
+            for (int k = 0; k < groupNames.Length; k++)
+            {
+                var mine = Enumerable.Range(0, dots.Length).Where(i => groups[i] == k).Select(i => at(dots[i])).ToList();
+                if (mine.Count == 0) continue;
+                var size = g.MeasureString(groupNames[k], Theme.Small);
+                var box = new RectangleF(Math.Clamp(mine.Average(p => p.X) - size.Width / 2, r.X + 2, Math.Max(r.X + 2, r.Right - size.Width - 2)), Math.Max(r.Y + 2, mine.Average(p => p.Y) - size.Height - Px(6)), size.Width, size.Height);
+                for (int tries = 0; tries < 40 && taken.Any(t => t.IntersectsWith(box)); tries++) box.Y = box.Y + box.Height + Px(4) > r.Bottom ? r.Y + 2 : box.Y + Px(6);
+                taken.Add(box);
+                using (var b = new SolidBrush(Color.FromArgb(200, Theme.Back))) g.FillRectangle(b, box);
+                Theme.Write(g, groupNames[k], Theme.Small, Colors[k % Colors.Length], box, StringAlignment.Center, StringAlignment.Center);
+            }
+            if (here != null)
+            {
+                var c = at(here);
+                using (var p = new Pen(Theme.Amber, Px(3))) g.DrawEllipse(p, c.X - Px(9), c.Y - Px(9), Px(18), Px(18));
+            }
+        }
+    }
+}

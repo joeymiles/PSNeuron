@@ -1,0 +1,274 @@
+"Use","Cause","Report"
+"Learn","Expired certificate","The shop stopped working this morning. Nobody changed anything.
+curl: (60) SSL certificate problem: certificate has expired"
+"Learn","Wrong name on certificate","We opened the site under a new address and get a warning. The old address still works.
+NET::ERR_CERT_COMMON_NAME_INVALID"
+"Learn","Missing intermediate","The site works in Chrome on my laptop, but curl fails.
+curl: (60) SSL certificate problem: unable to get local issuer certificate
+s_client shows only one certificate"
+"Learn","Root not trusted","Our internal site uses the company CA. New laptops show a warning, managed ones don't.
+NET::ERR_CERT_AUTHORITY_INVALID"
+"Learn","Wrong private key","nginx won't start after the renewal.
+[emerg] SSL_CTX_use_PrivateKey failed (SSL: error:05800074:x509 certificate routines::key values mismatch)"
+"Learn","Public key not on server","I can't log in to the new server with my key.
+deploy@web01: Permission denied (publickey)."
+"Learn","File permissions too open","WARNING: UNPROTECTED PRIVATE KEY FILE!
+Permissions 0644 for 'id_ed25519' are too open."
+"Learn","Host key changed","WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!"
+"Learn","Expired certificate","Visitors see a warning that the connection is not private.
+NET::ERR_CERT_DATE_INVALID"
+"Learn","Wrong name on certificate","curl: (60) SSL: no alternative certificate subject name matches target host name 'shop.example.com'"
+"Learn","Missing intermediate","Browsers are fine, the nightly Java job fails.
+PKIX path building failed: unable to find valid certification path to requested target
+The server sends only its own certificate"
+"Learn","Root not trusted","curl: (60) SSL certificate problem: self-signed certificate in certificate chain"
+"Learn","Wrong private key","nginx -t fails with key values mismatch"
+"Learn","Public key not on server","A new colleague gets permission denied on every server. Their key was never added."
+"Learn","File permissions too open","I copied my key from a USB stick and ssh ignores it.
+This private key will be ignored.
+Load key ""id_rsa"": bad permissions"
+"Learn","Host key changed","We reinstalled the server and now ssh refuses to connect.
+Host key verification failed."
+"Learn","Expired certificate","All payments fail since midnight. It worked yesterday.
+verify error:num=10:certificate has expired"
+"Learn","Wrong name on certificate","The site works with www but not without it.
+The certificate is only valid for www.example.com"
+"Learn","Missing intermediate","verify error:num=21:unable to verify the first certificate"
+"Learn","Root not trusted","verify error:num=19:self-signed certificate in certificate chain
+The root comes from our private CA"
+"Learn","Wrong private key","Apache does not start with the new certificate.
+AH02565: Certificate and private key www.example.com:443:0 do not match"
+"Learn","Public key not on server","ssh -v shows my key is offered, then the server asks for the next one.
+debug1: Offering public key: id_ed25519
+Permission denied (publickey)."
+"Learn","File permissions too open","The server log says
+Authentication refused: bad ownership or modes for directory /home/deploy/.ssh"
+"Learn","Host key changed","Offending ED25519 key in /home/me/.ssh/known_hosts:12
+Host key verification failed."
+"Learn","Expired certificate","The browser says the certificate expired two days ago."
+"Learn","Wrong name on certificate","Firefox says the certificate belongs to another site.
+Error code: SSL_ERROR_BAD_CERT_DOMAIN"
+"Learn","Missing intermediate","Verify return code: 21 (unable to verify the first certificate)
+Desktop browsers open the site without a warning."
+"Learn","Root not trusted","The test server has a self-signed certificate and the browser warns about it.
+NET::ERR_CERT_AUTHORITY_INVALID"
+"Learn","Wrong private key","We installed the new certificate and the web server refuses to start. The key file is from last year's request."
+"Learn","Public key not on server","git clone fails.
+git@git.example.com: Permission denied (publickey).
+fatal: Could not read from remote repository."
+"Learn","File permissions too open","Login by key stopped after someone ran chmod 777 on the home directory.
+Permission denied (publickey)."
+"Learn","Host key changed","The virtual machine was rebuilt with the same address. ssh warns about a changed fingerprint."
+"Learn","Expired certificate","Firefox blocks our site.
+Error code: SEC_ERROR_EXPIRED_CERTIFICATE"
+"Learn","Wrong name on certificate","We moved the API to a new hostname and every call fails.
+x509: certificate is valid for api.example.com, not api2.example.com"
+"Learn","Missing intermediate","Phones show a warning, desktop browsers don't. We installed the new certificate yesterday, without the bundle file."
+"Learn","Root not trusted","curl: (60) SSL certificate problem: self-signed certificate"
+"Learn","Wrong private key","HAProxy reports inconsistencies between private key and certificate loaded"
+"Learn","Public key not on server","PuTTY says the server refused our key"
+"Learn","File permissions too open","It is required that your private key files are NOT accessible by others."
+"Learn","Host key changed","PuTTY shows a potential security breach. The server's host key does not match the one cached."
+"Learn","Expired certificate","The backup job broke overnight.
+x509: certificate has expired or is not yet valid: current time is after 2027-03-01T00:00:00Z"
+"Learn","Wrong name on certificate","Java client fails after the server got a new name.
+java.security.cert.CertificateException: No subject alternative DNS name matching shop.example.com found."
+"Learn","Missing intermediate","Node app fails, the browser works.
+Error: unable to verify the first certificate
+code: UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+"Learn","Root not trusted","Java service can't call the internal API since we moved to a new JDK. The private root is not in cacerts.
+PKIX path building failed: unable to find valid certification path to requested target"
+"Learn","Wrong private key","The service fails to load the pair.
+tls: private key does not match public key"
+"Learn","Public key not on server","I made a new key pair and now login fails, the old key still works.
+Permission denied (publickey)."
+"Learn","File permissions too open","Authentication refused: bad ownership or modes for file /home/deploy/.ssh/authorized_keys"
+"Learn","Host key changed","The deploy job fails since the server was replaced.
+Host key for web01 has changed and you have requested strict checking."
+"Learn","Expired certificate","Our renewal reminder went to someone who left. Now the site shows a date warning.
+notAfter=Mar  1 00:00:00 2027 GMT"
+"Learn","Wrong name on certificate","PowerShell gives an error for the new address.
+The remote certificate is invalid according to the validation procedure: RemoteCertificateNameMismatch"
+"Learn","Missing intermediate","An online test says the chain is incomplete."
+"Learn","Root not trusted","The container can't reach our internal registry.
+x509: certificate signed by unknown authority"
+"Learn","Wrong private key","The CSR was made on another server and the key was never copied. The web server won't load the certificate."
+"Learn","Public key not on server","The server was rebuilt and authorized_keys is empty. Nobody can log in."
+"Learn","File permissions too open","The key is in authorized_keys, but root owns the file. The server log complains about ownership."
+"Learn","Host key changed","The load balancer sends us to another machine now, and ssh says the identification has changed."
+"Learn","Expired certificate","Java client fails since last night.
+java.security.cert.CertificateExpiredException: NotAfter: Mon Mar 01 00:00:00 UTC 2027"
+"Learn","Wrong name on certificate","Connecting by IP address gives a warning, by hostname it works.
+no alternative certificate subject name matches target"
+"Learn","Missing intermediate","After the renewal we copied only the server certificate, not the chain file. Some clients fail and some work."
+"Learn","Root not trusted","PowerShell fails on a new server that has not joined the domain.
+The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot"
+"Learn","Wrong private key","We made a new request but configured the old key. The reload failed.
+X509_check_private_key:key values mismatch"
+"Learn","Public key not on server","The deploy job can't connect to the new host.
+Permission denied (publickey).
+authorized_keys has no line for the job"
+"Learn","File permissions too open","I downloaded the key file for the cloud server and ssh says permissions are too open"
+"Learn","Host key changed","A new machine got the address of an old one.
+WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!"
+"Learn","Expired certificate","PowerShell script stopped today.
+The remote certificate is invalid because of errors in the certificate chain: NotTimeValid"
+"Learn","Wrong name on certificate","The wildcard certificate covers one level, and the new subdomain is one level deeper. Browsers show a name warning."
+"Learn","Missing intermediate","PowerShell fails but Edge works.
+The remote certificate is invalid because of errors in the certificate chain: PartialChain"
+"Learn","Root not trusted","Firefox warns on the intranet, Chrome doesn't. Our root is only in the Windows store.
+SEC_ERROR_UNKNOWN_ISSUER"
+"Learn","Wrong private key","The public key in the certificate and the public key from the key file have different hashes."
+"Learn","Public key not on server","No supported authentication methods available (server sent: publickey)"
+"Learn","File permissions too open","On Windows, OpenSSH refuses my key because other users can read the file.
+Permissions for 'id_rsa' are too open."
+"Learn","Host key changed","sftp stopped after the partner moved to a new server.
+Host key verification failed."
+"Learn","Expired certificate","The certificate was renewed last week, but the server still shows the old end date.
+Verify return code: 10 (certificate has expired)"
+"Learn","Wrong name on certificate","Node app fails.
+ERR_TLS_CERT_ALTNAME_INVALID: Hostname/IP does not match certificate's altnames"
+"Learn","Missing intermediate","Partners can't connect to our API, our own browsers can.
+s_client -showcerts lists one certificate, entry 0, and no issuer"
+"Learn","Root not trusted","npm install fails behind the company proxy, which signs with its own root.
+SELF_SIGNED_CERT_IN_CHAIN"
+"Learn","Wrong private key","Import into the load balancer fails: the private key does not match the certificate."
+"Learn","Public key not on server","My key works for my own account but not for the deploy account.
+Permission denied (publickey)."
+"Learn","File permissions too open","After restoring the home folder from backup, all modes are 777 and key login fails.
+bad ownership or modes for directory /home/deploy"
+"Learn","Host key changed","ssh mentions a man-in-the-middle attack since the reinstall.
+The fingerprint for the ED25519 key sent by the remote host is SHA256:abc"
+"Learn","Expired certificate","Every client gets the same error since midnight, on all networks.
+npm ERR! code CERT_HAS_EXPIRED"
+"Learn","Wrong name on certificate","The subject alternative names list only the old hostname. The new hostname gets a warning."
+"Learn","Missing intermediate","The server does not send the intermediate certificate. Browsers have it cached, scripts don't."
+"Learn","Root not trusted","The server sends the full chain, but this machine does not know our private root CA.
+Verify return code: 19 (self-signed certificate in certificate chain)"
+"Learn","Wrong private key","After the reload the site refuses connections. The error log shows a mismatch between certificate and key."
+"Learn","Public key not on server","The key line in authorized_keys was removed in the last cleanup and now the job can't log in."
+"Learn","File permissions too open","The pipeline writes the key to a file and ssh rejects it.
+Permissions 0666 for 'key' are too open."
+"Learn","Host key changed","The known_hosts entry is from the old server.
+Add correct host key in known_hosts to get rid of this message."
+"Learn","Expired certificate","The certificate ran out and nobody renewed it. Users get a warning page."
+"Learn","Wrong name on certificate","Users who type the short name get a warning, the full name is fine.
+NET::ERR_CERT_COMMON_NAME_INVALID"
+"Learn","Missing intermediate","It works in the browser after visiting another site from the same CA. On a fresh machine it fails.
+unable to get local issuer certificate"
+"Learn","Root not trusted","Python in Docker can't call the internal service. The company root is not in the trust store.
+certificate verify failed: self-signed certificate in certificate chain"
+"Learn","Wrong private key","There are three key files in the folder and nobody knows which one belongs to the new certificate. nginx won't start."
+"Learn","Public key not on server","I log in with a password fine, with the key it falls back to asking for the password. The key isn't in authorized_keys."
+"Learn","File permissions too open","The .ssh folder is writable by the group, so sshd ignores authorized_keys."
+"Learn","Host key changed","After the operating system upgrade the server has new host keys and everybody gets a warning."
+"Learn","Expired certificate","Python script fails since this morning.
+ssl.SSLCertVerificationError: certificate verify failed: certificate has expired"
+"Learn","Wrong name on certificate","Python says the hostname doesn't match.
+certificate verify failed: Hostname mismatch, certificate is not valid for 'portal.example.com'"
+"Learn","Missing intermediate","Android app reports trust anchor for certification path not found, the desktop browser is fine. The chain on the server has one certificate."
+"Learn","Root not trusted","The new root CA was not pushed to these machines, so internal sites show an authority warning."
+"Learn","Wrong private key","Creating the pfx file fails.
+No certificate matches private key"
+"Learn","Public key not on server","scp fails to the new machine, ssh to the old one works.
+Permission denied (publickey).
+lost connection"
+"Learn","File permissions too open","Permissions 0777 for '/mnt/c/Users/me/.ssh/id_rsa' are too open.
+This private key will be ignored."
+"Learn","Host key changed","Ansible fails on the rebuilt host.
+Host key verification failed."
+"Learn","Expired certificate","The monitoring says zero days left on the certificate and the site is down for everyone."
+"Learn","Wrong name on certificate","We added a second domain to the same server. The browser shows the certificate of the first domain and a name error."
+"Learn","Missing intermediate","The CA sent us two files and we installed only the first. curl fails, Chrome works.
+unable to verify the first certificate"
+"Learn","Root not trusted","Everyone outside the company network gets a warning, because the certificate comes from our own CA.
+SEC_ERROR_UNKNOWN_ISSUER"
+"Learn","Wrong private key","The web server went down after we replaced the certificate file only. The key is the one from before.
+key values mismatch"
+"Learn","Public key not on server","The public key was pasted into authorized_keys in two lines, so the server doesn't accept it."
+"Learn","File permissions too open","Key login broke after we changed the owner of /home. The log shows bad ownership or modes."
+"Learn","Host key changed","git push shows a warning that the host identification changed.
+Offending RSA key in known_hosts"
+"Learn","Expired certificate","The renewal job failed last month and now the date is past.
+PKIX path validation failed: validity check failed"
+"Learn","Wrong name on certificate","The mail program warns that the name on the certificate does not match the server name."
+"Learn","Missing intermediate","git clone fails on the build server, the web page opens fine.
+server certificate verification failed. The chain is incomplete"
+"Learn","Root not trusted","kubectl fails against the new cluster.
+x509: certificate signed by unknown authority
+The cluster has its own CA"
+"Learn","Wrong private key","kubectl create secret tls fails.
+tls: private key does not match public key"
+"Learn","Public key not on server","Ansible can't reach the new host.
+UNREACHABLE! Failed to connect to the host via ssh: Permission denied (publickey)."
+"Learn","File permissions too open","sshd uses StrictModes and refuses because the home directory is group writable"
+"Learn","Host key changed","The fingerprint is different from the one I saved last year. Is this an attack?"
+"Learn","Expired certificate","It worked for a year and stopped at midnight. The clock on the server is correct.
+NET::ERR_CERT_DATE_INVALID"
+"Learn","Wrong name on certificate","The load balancer got a new DNS name and clients refuse it.
+Verify return code: 62 (hostname mismatch)"
+"Learn","Missing intermediate","The chain sent by the server stops at the leaf. The issuer is missing.
+Certificate chain
+ 0 s:CN = www.example.com"
+"Learn","Root not trusted","The appliance uses the certificate it made itself. Browsers don't trust it.
+Verify return code: 18 (self-signed certificate)"
+"Learn","Wrong private key","The certificate was issued for a new key, but the config still points to the old key file. Startup fails."
+"Learn","Public key not on server","I copied the key to the wrong user on the server. Login is denied.
+Received disconnect, no more authentication methods to try"
+"Learn","File permissions too open","The private key file is readable by everyone. ssh warns and then asks for a password.
+Load key: bad permissions"
+"Learn","Host key changed","We restored the server from an image and its host key is new. Scripts stop with a verification error."
+"Test","Expired certificate","Since midnight our app can't talk to the server any more. It ran fine for months.
+SSL routines:tls_process_server_certificate:certificate verify failed: certificate has expired"
+"Test","Wrong name on certificate","Marketing launched promo.example.com on our web server. Chrome shows ERR_CERT_COMMON_NAME_INVALID, the main site is OK."
+"Test","Missing intermediate","The page opens in my browser, but the partner's script reports it can't find the issuer.
+Verification error: unable to verify the first certificate"
+"Test","Root not trusted","My home computer shows ERR_CERT_AUTHORITY_INVALID for the intranet, my work computer opens it."
+"Test","Wrong private key","Renewed the certificate, reloaded nginx, and it refuses: SSL_CTX_use_PrivateKey_file failed, key values mismatch"
+"Test","Public key not on server","First day at work, and I can't log in to any Linux server.
+anna@db02: Permission denied (publickey)."
+"Test","File permissions too open","ssh -i cloud.pem ubuntu@host
+Permissions 0644 for 'cloud.pem' are too open."
+"Test","Host key changed","We swapped the hardware behind backup.example.com and all jobs stop with: Host key verification failed."
+"Test","Expired certificate","Customers call because of a red warning page. The certificate details say it was valid until last Sunday."
+"Test","Wrong name on certificate","wget: no certificate subject alternative name matches requested host name 'files.example.com'"
+"Test","Missing intermediate","The certificate checker complains: server sends an incomplete chain, one certificate instead of two."
+"Test","Root not trusted","docker pull from our own registry stops with: x509: certificate signed by unknown authority"
+"Test","Wrong private key","The colleague who made the request has the key on their own laptop. The server has a different key and won't start."
+"Test","Public key not on server","The build agent has a new key pair since yesterday. Now git fetch ends in Permission denied (publickey)."
+"Test","File permissions too open","My key worked until I moved it to a shared folder. ssh says the file can be read by others and ignores it."
+"Test","Host key changed","ssh prints a big banner that the remote host identification has changed. Should I be worried?"
+"Test","Expired certificate","Go service is down since 00:00.
+tls: failed to verify certificate: x509: certificate has expired or is not yet valid"
+"Test","Wrong name on certificate","We renamed the server and since then the client complains that the hostname is not in the list of names on the certificate."
+"Test","Missing intermediate","Since we swapped the certificate, curl on Linux fails while Chrome and Edge are happy.
+unable to get local issuer certificate"
+"Test","Root not trusted","The printer's web page has a certificate it signed itself, and the browser doesn't trust it."
+"Test","Wrong private key","Uploading the certificate to the cloud fails: the private key you provided does not match the certificate."
+"Test","Public key not on server","WinSCP: Server refused our key. Was it ever added to the account?"
+"Test","File permissions too open","auth.log on the server: Authentication refused: bad ownership or modes for directory /home/anna"
+"Test","Host key changed","WinSCP warns that the host key doesn't match the one it remembers for this server."
+"Test","Expired certificate","The renewal was forgotten. Edge shows ERR_CERT_DATE_INVALID to everybody."
+"Test","Wrong name on certificate","Calling the service through its new DNS alias fails.
+java.security.cert.CertificateException: No name matching alias.example.com found"
+"Test","Missing intermediate","We forgot the bundle from the CA. Mobile users report errors and desktop users don't."
+"Test","Root not trusted","We built a private CA for the lab. The lab machines work, but a new build agent says self-signed certificate in certificate chain."
+"Test","Wrong private key","The modulus of the key and of the certificate are different. Apache doesn't start."
+"Test","Public key not on server","rsync to the fresh server fails, Permission denied (publickey), and the authorized_keys file there is empty."
+"Test","File permissions too open","Someone changed the modes in /home recursively, and since then key logins are refused."
+"Test","Host key changed","The cloud gave a new machine the same IP address as the one we deleted. ssh refuses, offending key in known_hosts line 4."
+"Test","Expired certificate","wget: ERROR: cannot verify the certificate of files.example.com: Issued certificate has expired."
+"Test","Wrong name on certificate","The certificate was ordered for example.com only, and people type www.example.com."
+"Test","Missing intermediate","Webhook delivery fails with UNABLE_TO_VERIFY_LEAF_SIGNATURE. In a browser the address looks fine."
+"Test","Root not trusted","The JDK was updated and lost our company root, now calls to internal services fail.
+unable to find valid certification path to requested target"
+"Test","Wrong private key","Traefik logs: tls: private key does not match public key, after we changed the secret."
+"Test","Public key not on server","ssh offers three keys and the server accepts none of them."
+"Test","File permissions too open","In WSL, ssh ignores the key on my Windows drive: bad permissions."
+"Test","Host key changed","After the server was rebuilt, everyone's ssh complains about its fingerprint."
+"Other","","ssh: Could not resolve hostname web01.example.com: Name or service not known"
+"Other","","ssh: connect to host web01 port 22: Connection timed out"
+"Other","","The site is very slow since the last release. No error, just waiting."
+"Other","","The database is full and the application can't write any more.
+No space left on device"

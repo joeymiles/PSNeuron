@@ -1,4 +1,4 @@
-// The window's look: colours, fonts and the small controls. Everything here only draws and
+// The window's look: colors, fonts and the small controls. Everything here only draws and
 // reports clicks. What the numbers mean is decided in the PowerShell files.
 using System;
 using System.Collections.Generic;
@@ -147,6 +147,15 @@ namespace PSNeuron.Ui
         static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
         /// <summary>Asks Windows for a dark title bar. Older versions ignore it.</summary>
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr window, string app, string ids);
+
+        /// <summary>Asks Windows for dark scroll bars. Where it can't, they stay light.</summary>
+        public static void DarkScrollBars(Control control)
+        {
+            control.HandleCreated += delegate { try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); } catch (Exception) { } };
+        }
+
         public static void DarkTitleBar(Form form)
         {
             try { int on = 1; DwmSetWindowAttribute(form.Handle, 20, ref on, 4); }
@@ -256,7 +265,7 @@ namespace PSNeuron.Ui
         }
     }
 
-    /// <summary>A drop-down list in the window's own colours.</summary>
+    /// <summary>A drop-down list in the window's own colors.</summary>
     public sealed class Choice : Canvas
     {
         sealed class Colors : ProfessionalColorTable
@@ -459,7 +468,7 @@ namespace PSNeuron.Ui
 
         void Scroll(int to) { offset = Math.Clamp(to, 0, Math.Max(0, names.Length - Shown)); Invalidate(); }
 
-        RectangleF Bar(int row) { return new RectangleF(Px(84), row * RowHeight, Width - Px(84) - Px(66), RowHeight); }
+        RectangleF Bar(int row) { return new RectangleF(Px(100), row * RowHeight, Width - Px(100) - Px(66), RowHeight); }
 
         void Change(int index, double v)
         {
@@ -565,7 +574,7 @@ namespace PSNeuron.Ui
                 int i = offset + row;
                 var bar = Bar(row);
                 if (i == selected) using (var b = new SolidBrush(Theme.Surface3)) g.FillRectangle(b, 0, bar.Y, Width, RowHeight);
-                Theme.Write(g, names[i], Theme.MonoSmall, i == selected ? Theme.Text : Theme.Text2, new RectangleF(Px(2), bar.Y, Px(78), RowHeight), StringAlignment.Near, StringAlignment.Center);
+                Theme.Write(g, names[i], Theme.MonoSmall, i == selected ? Theme.Text : Theme.Text2, new RectangleF(Px(2), bar.Y, Px(96), RowHeight), StringAlignment.Near, StringAlignment.Center);
                 float mid = bar.X + bar.Width / 2, y = bar.Y + RowHeight / 2f, x = mid + (float)(ToPlace(weights[i]) * bar.Width / 2);
                 using (var p = new Pen(Theme.LineStrong, Px(2))) g.DrawLine(p, bar.X, y, bar.Right, y);
                 using (var p = new Pen(weights[i] >= 0 ? Theme.Red : Theme.Blue, Px(4))) g.DrawLine(p, mid, y, x, y);

@@ -208,20 +208,41 @@ Test 'faults stand out from healthy server readings' {
     $flagged = @(New-PSNeuronServerReading -Count 400 -Random $random | Where-Object { (Get-PSNeuronSurprise $net $_) -gt $limit }).Count
     Assert ($flagged -le 20) "$flagged of 400 healthy readings were flagged"
 }
-Test 'the disk forecast beats a straight line on days it has not seen' {
-    $all = [double[]]@(Import-Csv (Join-Path $root 'data' 'disk-usage.csv') | ForEach-Object { $_.UsedGB })
-    $known = $all[0..($all.Count - 29)]; $later = $all[($all.Count - 28)..($all.Count - 1)]
-    $f = New-PSNeuronForecaster -Series $known
-    $null = Invoke-PSNeuronTraining $f.Network $f.Data -Epochs 400
-    $guess = Get-PSNeuronForecast $f -Steps 28
-    $slope = ($known[-1] - $known[0]) / ($known.Count - 1)
-    $netError = 0.0; $lineError = 0.0
-    for ($i = 0; $i -lt 28; $i++) {
-        $netError += [math]::Abs($guess[$i] - $later[$i]) / 28
-        $lineError += [math]::Abs($known[-1] + $slope * ($i + 1) - $later[$i]) / 28
+Test 'causes are found in reports with other wording' {
+    $lesson = Import-PSNeuronReport
+    $net = New-PSNeuronNetwork -Inputs $lesson.Names.Count -Hidden 12 -Outputs $lesson.Causes.Count -Activation tanh -OutputActivation Softmax -LearningRate 0.02 -Seed 1
+    $null = Invoke-PSNeuronTraining $net $lesson.Data -Epochs 60
+    Write-Host ('        {0:P0} of {1} unseen reports' -f $net.Accuracy($lesson.Test), $lesson.Tests.Count)
+    Assert ($net.Accuracy($lesson.Test) -ge 0.85) "Only $($net.Accuracy($lesson.Test))"
+    foreach ($c in $lesson.Causes) { Assert ($lesson.Advice[$c].Fix -and $lesson.Advice[$c].Check) "$c has no check or no fix." }
+    $answer = @(Get-PSNeuronCause $net $lesson 'curl: (60) SSL certificate problem: certificate has expired')
+    Assert ($answer[0].Cause -eq 'Expired certificate' -and $answer[0].Words -contains 'expired') "It said $($answer[0].Cause) because of $($answer[0].Words)"
+    $same = @($lesson.Tests | Where-Object { $_.Text -in $lesson.Learn.Text })
+    Assert (-not $same.Count) 'A test report is also a practice report.'
+}
+Test 'seeing more words back makes better guesses' {
+    $text = Get-Content (Join-Path $root 'data' 'next-word.txt')
+    $score = foreach ($back in 1, 3) {
+        $lesson = New-PSNeuronTextLesson $text -LookBack $back
+        $net = New-PSNeuronNetwork -Inputs $lesson.Data.InputCount -Hidden 16 -Outputs $lesson.Names.Count -Activation tanh -OutputActivation Softmax -LearningRate 0.05 -Seed 1
+        $null = Invoke-PSNeuronTraining $net $lesson.Data -Epochs 25
+        $net.Accuracy($lesson.Test)
     }
-    Write-Host ('        off by {0:F1} GB on average, straight line {1:F1} GB' -f $netError, $lineError)
-    Assert ($netError -lt $lineError) 'The straight line was better.'
+    Write-Host ('        unseen words right: {0:P0} with one word back, {1:P0} with three' -f $score[0], $score[1])
+    Assert ($score[1] -gt $score[0] + 0.05) 'Looking further back did not help.'
+    $next = @(Get-PSNeuronNextWord $net $lesson 'if the name is wrong , the browser shows a')
+    Assert ($next[0].Word -eq 'warning') "It expected $($next[0].Word)"
+}
+Test 'a whole file as one text gives the same lesson as its lines' {
+    $file = Join-Path $root 'data' 'next-word.txt'
+    $whole = New-PSNeuronTextLesson "# A heading`n$([IO.File]::ReadAllText($file))"
+    Assert ($whole.Data.Count -eq (New-PSNeuronTextLesson (Get-Content $file)).Data.Count) 'A heading at the top changed what is learned.'
+}
+Test 'text without enough to learn from is refused' {
+    foreach ($bad in { New-PSNeuronTextLesson 'too short.' }, { Import-PSNeuronReport (Join-Path $root 'data' 'digits.csv') }) {
+        $said = try { $null = & $bad; '' } catch { "$_" }
+        Assert ($said -match 'needs') "It said: $said"
+    }
 }
 Test 'every dot pattern can be separated' {
     foreach ($p in 'Circle', 'Moons', 'Spiral', 'Corners') {

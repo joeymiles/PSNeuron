@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
     # Opens this lesson. Without it, the course opens where you left it.
-    [ValidateSet('', 'Neuron', 'XOR', 'Dots', 'Digits', 'Health', 'Disk', 'Sine')] [string]$Lesson,
+    [ValidateSet('', 'Neuron', 'XOR', 'Dots', 'Fault', 'Digits', 'Health', 'Words')] [string]$Lesson,
     # Opens the second course, about how a car learns to see, right away.
     [switch]$CarCourse,
     # Stays in this terminal and shows errors here, for working on the code.
