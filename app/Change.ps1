@@ -1,9 +1,12 @@
 # Explains each change to the network as it happens: what it did, what to expect, and what came of it.
 
-function Get-Setup { @{ Hidden = @($app.Hidden); Activation = $app.Net.Activation; Rate = [math]::Round([double]$app.Net.LearningRate, 5); Net = $app.Net; Loss = $(if ($app.Data) { $app.Net.Loss($app.Data) } else { 0 }); Trained = $app.Net.Epoch } }
+# PlainRate is the learning rate that belongs to plain steps. Momentum and Adam need another one.
+function Get-Setup { @{ Options = $app.Options.Clone(); StopAfter = $app.StopAfter; PlainRate = $(if ($app.Options.Method -eq 'Plain') { $sldRate.Value } else { $app.PlainRate }); Hidden = @($app.Hidden); Activation = $app.Net.Activation; Rate = [math]::Round([double]$app.Net.LearningRate, 5); Net = $app.Net; Loss = $(if ($app.Data) { $app.Net.Loss($app.Data) } else { 0 }); Trained = $app.Net.Epoch } }
 # Weights changed by hand count as a difference, even when all settings are the same.
 function Test-SameSetup($A, $B) { -not $A.Edited -and (Test-SameSettings $A $B) }
-function Test-SameSettings($A, $B) { ($A.Hidden -join ',') -eq ($B.Hidden -join ',') -and $A.Activation -eq $B.Activation -and [math]::Abs($A.Rate - $B.Rate) -lt 1e-7 }
+function Test-SameSettings($A, $B) { (Test-SameRace $A $B) -and $A.StopAfter -eq $B.StopAfter }
+# A comparison runs for a fixed time, so stopping early has no place in it.
+function Test-SameRace($A, $B) { $A.Options.Key -eq $B.Options.Key -and ($A.Hidden -join ',') -eq ($B.Hidden -join ',') -and $A.Activation -eq $B.Activation -and [math]::Abs($A.Rate - $B.Rate) -lt 1e-7 }
 
 function Get-WeightCount([int[]]$Hidden) {
     $sizes = @($app.Net.GetSizes()[0]) + @($Hidden) + @($app.Net.GetSizes()[-1])
@@ -27,7 +30,7 @@ function Show-Change([string]$Kind, $Before, [string]$Title, [string]$Text, [str
         # A step that asks for this very change has its own words for it.
         $step = Get-CourseStep
         if ($Kind -eq 'Edit' -and $step.Spot -eq 'Weights') { return }
-        $own = @{ AddLayer = 'Layers'; Rate = 'Rate'; Activation = 'Activation' }[[string]$step.Spot]
+        $own = @{ AddLayer = 'Layers'; Rate = 'Rate'; Activation = 'Activation'; Options = 'Options' }[[string]$step.Spot]
         if ($own -eq $Kind -and -not $app.Course.Done) { return }
     }
     if (Test-SameSetup $Before (Get-Setup)) { $app.Change = $null; Show-Guide; return }
@@ -67,7 +70,7 @@ function Update-Change {
     $buttons = @()
     if (-not $app.Running) { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
     # The comparison starts from new random weights, so it has nothing to say about weights set by hand.
-    if (-not (Test-SameSettings $c.Before (Get-Setup))) { $buttons += @{ Text = 'Compare before and after'; Click = { Show-Compare Change } } }
+    if (-not (Test-SameRace $c.Before (Get-Setup))) { $buttons += @{ Text = 'Compare before and after'; Click = { Show-Compare Change } } }
     $buttons += @{ Text = 'Undo'; Click = { Undo-Change } }
     $buttons += @{ Text = $(if ($app.Course) { 'Back to the course' } else { 'Back to the coach' }); Click = { $app.Change = $null; Show-Guide } }
     Set-GuideButtons $buttons
@@ -84,6 +87,11 @@ function Use-Setup($Setup) {
     Stop-Training
     $app.Change = $null
     $app.Hidden = @($Setup.Hidden)
+    $app.Options = $Setup.Options.Clone()
+    $app.PlainRate = $Setup.PlainRate
+    if ($app.StopAfter -ne $Setup.StopAfter) { $app.StopAfter = $Setup.StopAfter; Set-Practice $app.Whole }
+    if ($cmbEngine.SelectedIndex -eq 1 -and -not (Test-ClassicFits)) { $cmbEngine.SelectedIndex = 0 }
+    Update-OptionsButton
     Set-Rate $Setup.Rate
     $app.Loading = $true
     $cmbActivation.SelectedItem = $Setup.Activation
@@ -91,6 +99,7 @@ function Use-Setup($Setup) {
     $net = if ($Setup.Net) { $Setup.Net } else { $lossView.KeepAsEarlier(); New-Network }
     $net.Activation = $Setup.Activation
     $net.LearningRate = $Setup.Rate
+    if ($net.GetOptions().Key -ne $app.Options.Key) { $net.UseOptions($app.Options) }
     Use-Network $net
 }
 
@@ -101,15 +110,17 @@ function Undo-Change {
     if ($l -ge 1 -and $l -le $app.Net.LayerCount -and $n -lt $app.Net.GetSizes()[$l]) { Select-Neuron $l $n }
     Show-Guide
     if ($before.Edited) { Set-Note 'Undone' 'Every weight is back to what it was before you changed it by hand.'; return }
-    Set-Note 'Undone' "Back to $(Format-Layers $before.Hidden), $($before.Activation), learning rate $($before.Rate)."
+    Set-Note 'Undone' "Back to $(Format-Layers $before.Hidden), $($before.Activation), learning rate $($before.Rate)$(if ($on = Format-Options $before.Options $before.StopAfter) { ", $on" })."
 }
 
 # ---- weights changed by hand -----------------------------------------------
 
 function Copy-Network($Net) {
     $copy = [PSNeuron.FastNetwork]::new($Net.GetSizes(), $Net.Activation, $Net.OutputActivation, $Net.LearningRate, $Net.Seed)
+    $copy.UseOptions($Net.GetOptions())
     $copy.RestoreWeights($Net.CloneWeights())
     foreach ($loss in $Net.LossHistory) { $copy.RecordEpoch($loss) }
+    if ($Net.Watch) { $copy.Watch = [PSNeuron.EarlyStop]::new($Net.Watch.Check, $Net.Watch.Patience) }
     $copy
 }
 
@@ -190,7 +201,7 @@ function Show-RateChange($Before) {
     $times = if ($up) { $now / $was } else { $was / $now }
     $size = "$('{0:0.#}' -f $times) times $(if ($up) { 'bigger' } else { 'smaller' })"
     $why = if ($up) { 'Bigger steps learn faster, until they jump over the answer. Then the loss line zigzags or shoots up.' } else { 'Smaller steps are safer and settle more precisely, but take longer to get anywhere.' }
-    Show-Change Rate $Before "You $(if ($up) { 'raised' } else { 'lowered' }) the learning rate from $was to $now" "After each example, every weight moves a little to shrink the mistake. The learning rate sets how far. The steps are now $size than before." $why
+    Show-Change Rate $Before "You $(if ($up) { 'raised' } else { 'lowered' }) the learning rate from $was to $now" "$(if ($app.Options.BatchSize -eq 1) { 'After each example' } else { 'At each step' }), every weight moves a little to shrink the mistake. The learning rate sets how far. The steps are now $size than before." $why
 }
 
 function Show-ActivationChange($Before) {

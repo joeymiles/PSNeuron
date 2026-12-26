@@ -1,6 +1,6 @@
 @{
     RootModule        = 'PSNeuron.psm1'
-    ModuleVersion     = '2.0.0'
+    ModuleVersion     = '2.1.0'
     GUID              = '5d1f3a52-8f0e-4c1b-9a57-7f3a6a0c2b61'
     Author            = 'Joey Miles'
     Copyright         = '(c) Joey Miles. MIT License.'
@@ -12,7 +12,8 @@
         'ConvertTo-PSNeuronClassic', 'Copy-PSNeuronClassicWeight',
         'Get-PSNeuronAlertData', 'Get-PSNeuronXorData', 'Get-PSNeuronDotData', 'Import-PSNeuronDigit',
         'New-PSNeuronServerReading', 'Get-PSNeuronSurprise', 'New-PSNeuronTextLesson', 'Get-PSNeuronNextWord', 'ConvertTo-PSNeuronWordInput', 'Import-PSNeuronReport', 'Get-PSNeuronCause', 'Get-PSNeuronAdvice',
-        'New-PSNeuronRace', 'Get-PSNeuronRaceResult'
+        'New-PSNeuronRace', 'Get-PSNeuronRaceResult', 'Get-PSNeuronMethodRate',
+        'Get-PSNeuronScore', 'New-PSNeuronFaultTest', 'Compare-PSNeuronMethod'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

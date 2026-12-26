@@ -11,6 +11,7 @@ if (-not ('PSNeuron.FastNetwork' -as [type])) {
 . (Join-Path $PSScriptRoot 'Text.ps1')
 . (Join-Path $PSScriptRoot 'Advice.ps1')
 . (Join-Path $PSScriptRoot 'Compare.ps1')
+. (Join-Path $PSScriptRoot 'Score.ps1')
 
 function New-PSNeuronNetwork {
     <#
@@ -22,8 +23,27 @@ function New-PSNeuronNetwork {
       Sigmoid for yes/no, Softmax to pick one of several classes, Linear to predict any number.
     .PARAMETER Seed
       The same seed always gives the same starting weights and training order.
+    .PARAMETER Method
+      Plain moves each weight straight against its mistake. Momentum keeps part of the last step going.
+      Adam gives every weight a step size of its own, and needs a much lower learning rate, such as 0.005.
+    .PARAMETER BatchSize
+      How many examples share one step. 1 steps after every example, 0 uses all of them for each step.
+    .PARAMETER Schedule
+      Steady keeps the learning rate. Cosine lowers it bit by bit over ScheduleEpochs. Warmup raises it
+      during the first tenth and then lowers it.
+    .PARAMETER WeightDecay
+      Pulls every weight a little towards 0 at each step, for example 0.01. With Adam this is AdamW.
+    .PARAMETER Dropout
+      The share of hidden neurons that sit out each training example, for example 0.25.
+    .PARAMETER ClipAt
+      The longest correction allowed, over all weights together (gradient clipping). 0 means no limit.
+    .PARAMETER Start
+      Xavier fits the starting weights to the size of the layers. He uses a range made for ReLU.
+      Zero shows why the start has to be random.
     .EXAMPLE
       New-PSNeuronNetwork -Inputs 2 -Hidden 4 -Outputs 1 -LearningRate 0.5 -Seed 1
+    .EXAMPLE
+      New-PSNeuronNetwork -Inputs 2 -Hidden 10, 10 -Outputs 1 -Activation GELU -Method Adam -LearningRate 0.005
     #>
     [CmdletBinding()]
     [OutputType('PSNeuron.FastNetwork')]
@@ -31,13 +51,27 @@ function New-PSNeuronNetwork {
         [Parameter(Mandatory)] [ValidateRange(1, 100000)] [int]$Inputs,
         [ValidateRange(1, 100000)] [int[]]$Hidden = @(),
         [Parameter(Mandatory)] [ValidateRange(1, 100000)] [int]$Outputs,
-        [ValidateSet('Sigmoid', 'ReLU', 'tanh')] [string]$Activation = 'Sigmoid',
+        [ValidateSet('Sigmoid', 'tanh', 'ReLU', 'Leaky ReLU', 'GELU')] [string]$Activation = 'Sigmoid',
         [ValidateSet('Sigmoid', 'ReLU', 'tanh', 'Linear', 'Softmax')] [string]$OutputActivation = 'Sigmoid',
         [ValidateRange(0.000001, 100)] [float]$LearningRate = 0.1,
-        [int]$Seed = (Get-Random)
+        [int]$Seed = (Get-Random),
+        [ValidateSet('Plain', 'Momentum', 'Adam')] [string]$Method = 'Plain',
+        [ValidateRange(0, 1000000)] [int]$BatchSize = 1,
+        [ValidateSet('Steady', 'Cosine', 'Warmup')] [string]$Schedule = 'Steady',
+        [ValidateRange(1, 100000000)] [int]$ScheduleEpochs = 100,
+        [ValidateRange(0.0, 1.0)] [float]$WeightDecay = 0,
+        [ValidateRange(0.0, 0.9)] [float]$Dropout = 0,
+        [ValidateRange(0.0, 1000000.0)] [float]$ClipAt = 0,
+        [ValidateSet('Xavier', 'He', 'Zero')] [string]$Start = 'Xavier'
     )
     $sizes = [int[]](@($Inputs) + @($Hidden) + @($Outputs))
-    [PSNeuron.FastNetwork]::new($sizes, $Activation, $OutputActivation, $LearningRate, $Seed)
+    $net = [PSNeuron.FastNetwork]::new($sizes, $Activation, $OutputActivation, $LearningRate, $Seed)
+    $net.UseOptions([PSNeuron.TrainingOptions]@{
+            Method = $Method; BatchSize = $BatchSize; Schedule = $Schedule; ScheduleEpochs = $ScheduleEpochs
+            WeightDecay = $WeightDecay; Dropout = $Dropout; ClipAt = $ClipAt; Start = $Start
+        })
+    if ($Start -ne 'Xavier') { $net.Reset($Seed) }
+    $net
 }
 
 function New-PSNeuronDataset {
@@ -73,7 +107,8 @@ function Invoke-PSNeuronTraining {
     .PARAMETER Patience
       Stop after this many epochs without improvement on the validation data. 0 means never.
     .PARAMETER Engine
-      Fast is the C# engine. PowerShell is the readable one: same results, far slower.
+      Fast is the C# engine. PowerShell is the readable one: same results, far slower. It only takes
+      plain steps, one example at a time.
     .EXAMPLE
       Invoke-PSNeuronTraining $net $data -Epochs 2000
     #>
@@ -86,6 +121,7 @@ function Invoke-PSNeuronTraining {
         [ValidateRange(0, 100000000)] [int]$Patience = 0,
         [ValidateSet('Fast', 'PowerShell')] [string]$Engine = 'Fast'
     )
+    if ($Engine -eq 'PowerShell' -and -not $Network.GetOptions().IsPlain) { throw 'The PowerShell engine only takes plain steps. Use the Fast engine for Momentum, Adam and the other training options.' }
     if ($Patience -and -not $ValidationData) { throw '-Patience needs -ValidationData to measure improvement on.' }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $done = 0
@@ -161,7 +197,8 @@ function Export-PSNeuronNetwork {
         [Parameter(Mandatory, Position = 0)] [PSNeuron.FastNetwork]$Network,
         [Parameter(Mandatory, Position = 1)] [string]$Path
     )
-    [ordered]@{
+    $o = $Network.GetOptions()
+    $saved = [ordered]@{
         format           = 'PSNeuron'
         version          = 1
         sizes            = $Network.GetSizes()
@@ -169,7 +206,12 @@ function Export-PSNeuronNetwork {
         outputActivation = $Network.OutputActivation
         learningRate     = $Network.LearningRate
         weights          = $Network.CloneWeights()
-    } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $Path -Encoding utf8
+    }
+    # Only when there is something to say, so that ordinary files stay as they were.
+    if ($o.Key -ne [PSNeuron.TrainingOptions]::new().Key) {
+        $saved.training = [ordered]@{ method = $o.Method; batchSize = $o.BatchSize; schedule = $o.Schedule; scheduleEpochs = $o.ScheduleEpochs; weightDecay = $o.WeightDecay; dropout = $o.Dropout; clipAt = $o.ClipAt; start = $o.Start }
+    }
+    $saved | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $Path -Encoding utf8
 }
 
 function Import-PSNeuronNetwork {
@@ -186,6 +228,9 @@ function Import-PSNeuronNetwork {
     $weights = [float[][]]::new($saved.weights.Count)
     for ($l = 0; $l -lt $weights.Count; $l++) { $weights[$l] = [float[]]$saved.weights[$l] }
     $net.RestoreWeights($weights)
+    if ($t = $saved.training) {
+        $net.UseOptions([PSNeuron.TrainingOptions]@{ Method = $t.method; BatchSize = $t.batchSize; Schedule = $t.schedule; ScheduleEpochs = $t.scheduleEpochs; WeightDecay = $t.weightDecay; Dropout = $t.dropout; ClipAt = $t.clipAt; Start = $t.start })
+    }
     $net
 }
 

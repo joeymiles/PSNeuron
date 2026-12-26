@@ -24,13 +24,16 @@ $app = @{
     LessonName = $null; Lesson = $null; Net = $null; Data = $null; Test = $null; Hidden = @(); Sample = 0; Values = $null
     Running = $false; Owed = 0.0; Frame = 0; Clock = [Diagnostics.Stopwatch]::StartNew(); LastTick = 0.0; Rate = 0.0
     Classic = $null; Order = $null; Position = 0; Touched = $false; Moved = ''; Random = [Random]::new(); Walk = $null; WalkAt = 0; Loading = $false
-    BestUnseen = $null; Unseen = 0.0; Text = $null; TextLesson = $null; Writing = 0; Wrote = $false; Reports = $null; Report = $null; Other = -1; Places = $null; Own = $null; Shown = $null; Change = $null; Bookmark = $null; Reached = 0; Finished = $false; Course = $null; Seen = @{}; Compared = $false; Spot = $null; StepEpoch = 0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
+    BestUnseen = $null; Unseen = 0.0; Text = $null; TextLesson = $null; Writing = 0; Wrote = $false; Reports = $null; Report = $null; Other = -1; Places = $null; Own = $null; Shown = $null; Change = $null; Bookmark = $null; Reached = 0; Finished = $false; Course = $null; Seen = @{}; Compared = $null; Scored = $false; Options = [PSNeuron.TrainingOptions]::new(); PlainRate = 0.5; StopAfter = 0; Whole = $null; Check = $null; Spot = $null; StepEpoch = 0; StepNet = $null; Plain = 0.0; Advice = $null; Heard = $null; Hold = $false; GuideKey = $null
     OldButtons = [Collections.Generic.List[object]]::new()
 }
 . (Join-Path $PSScriptRoot 'Lessons.ps1')
 . (Join-Path $PSScriptRoot 'Explain.ps1')
 . (Join-Path $PSScriptRoot 'Coach.ps1')
 . (Join-Path $PSScriptRoot 'Change.ps1')
+. (Join-Path $PSScriptRoot 'Options.ps1')
+. (Join-Path $PSScriptRoot 'Scores.ps1')
+. (Join-Path $PSScriptRoot 'Methods.ps1')
 . (Join-Path $PSScriptRoot 'Course.ps1')
 . (Join-Path $PSScriptRoot 'CarVision.ps1')
 
@@ -105,7 +108,7 @@ $sldRate.add_ValueChanged({
         Show-RateChange $before
     })
 $lblActivation = New-Label 'Activation' $side
-$cmbActivation = New-Choice @('Sigmoid', 'tanh', 'ReLU') {
+$cmbActivation = New-Choice @('Sigmoid', 'tanh', 'ReLU', 'Leaky ReLU', 'GELU') {
     if ($app.Loading) { return }
     $before = Get-Setup
     $app.Net.Activation = $cmbActivation.SelectedItem
@@ -119,6 +122,11 @@ $cmbActivation = New-Choice @('Sigmoid', 'tanh', 'ReLU') {
 $lblEngine = New-Label 'Engine' $side
 $cmbEngine = New-Choice @('C# (fast)', 'PowerShell') {
     $app.Classic = $null
+    if ($cmbEngine.SelectedIndex -eq 1 -and -not (Test-ClassicFits)) {
+        $cmbEngine.SelectedIndex = 0
+        Set-Note 'Still the C# engine' "The readable engine only takes plain steps, one after every example. Now on: $(Format-Options $app.Options $app.StopAfter). Go back to the usual settings in More options to use it."
+        return
+    }
     $app.Order = $null
     if ($cmbEngine.SelectedIndex -eq 1) { Set-Note 'PowerShell engine' 'The same arithmetic, one neuron at a time, in code you can read: src/PSNeuron/Classic/NeuralNetwork.ps1. Compare the epochs per second.' }
     else { Set-Note 'C# engine' 'The same arithmetic, compiled, and done several weights at a time.' }
@@ -138,6 +146,8 @@ $layerRows = foreach ($i in 0..2) {
     $row
 }
 $btnCompare = New-Button 'Compare settings' { Show-Compare } $side
+$btnOptions = New-Button 'More options' { Show-Options } $side
+$btnScores = New-Button 'Score card' { Show-Scores } $side
 $lblStats = New-Label '' $side $theme::Mono $theme::Text
 $btnWalk = New-Button 'Follow one example' { if ($app.Walk) { Stop-Walk } else { Start-Walk } } $side
 $btnBack = New-Button '<' { Move-Sample -1 } $side
@@ -160,6 +170,7 @@ foreach ($t in @(
         @($cmbActivation, 'The curve each hidden neuron applies to its sum.'), @($cmbEngine, 'Both do the same arithmetic.')
         @($btnWalk, 'Follow one example through the network, step by step. The arrows pick another example.'), @($btnBack, 'Previous example'), @($btnNext, 'Next example'), @($btnCourse, 'Two courses. Your place is kept when you pause.')
         @($sldSpeed, 'How fast you watch it train. It makes no difference to what it learns.'), @($btnCompare, 'Trains several choices side by side and shows which works best, and why.')
+        @($btnOptions, 'Momentum, Adam, weight decay, dropout, stopping early and more. The number says how many are on.'), @($btnScores, 'Shows which answers get mixed up, with precision, recall and F1.')
         @($btnAddLayer, 'Put another row of neurons before the answer.'), @($btnDropLayer, 'Take away the last hidden layer.'))) {
     $tips.SetToolTip($t[0], $t[1])
 }
@@ -215,7 +226,7 @@ function Set-Layout {
         $layerRows[$i].Less.SetBounds($m + $full - (Px 68), $y, (Px 32), (Px 24)); $layerRows[$i].More.SetBounds($m + $full - (Px 32), $y, (Px 32), (Px 24))
         $y += Px 27
     }
-    $btnCompare.SetBounds($m, $y + (Px 2), $full, (Px 28)); $y += Px 38
+    $btnCompare.SetBounds($m, $y + (Px 2), (Px 112), (Px 28)); $btnOptions.SetBounds($m + (Px 118), $y + (Px 2), (Px 108), (Px 28)); $btnScores.SetBounds($m + (Px 232), $y + (Px 2), $full - (Px 232), (Px 28)); $y += Px 38
     $lblStats.SetBounds($m, $y, $full, (Px 56)); $y += Px 60
     $note.SetBounds($m, $y, $full, (Px 122)); $y += Px 130
     $btnWalk.SetBounds($m, $y, $full - (Px 84), (Px 28)); $btnBack.SetBounds($m + $full - (Px 78), $y, (Px 36), (Px 28)); $btnNext.SetBounds($m + $full - (Px 36), $y, (Px 36), (Px 28)); $y += Px 36
@@ -245,7 +256,7 @@ function Update-Stats {
     $h = $app.Net.LossHistory
     $lossView.Now = if ($app.Moved -and $app.Data -and $h.Count -and [math]::Abs($loss - $h[$h.Count - 1]) -gt [math]::Max(0.00005, 0.01 * $h[$h.Count - 1])) { $loss } else { [double]::NaN }
     $lossView.Invalidate()
-    $lines = @('Epoch {0:N0}' -f $app.Net.Epoch; $(if ($app.Data) { 'Loss  {0:F6}' -f $loss } else { 'No examples yet' }))
+    $lines = @('Epoch {0:N0}' -f $app.Net.Epoch; $(if ($app.Data) { 'Loss  {0:F6}{1}' -f $loss, $(if ($app.Options.Schedule -ne 'Steady') { "   rate $($app.Net.CurrentRate.ToString('0.######'))" }) } else { 'No examples yet' }))
     $part = Get-EpochPart
     if ($part) { $lines[0] += ' and {0}' -f (Format-Share $part) }
     if ($app.Running -and $app.Rate -ge 0.5) { $lines[0] += '   {0:N0}/s' -f $app.Rate }
@@ -276,13 +287,19 @@ function Update-Weights {
     if ($lblWeights.Text -ne $text) { $lblWeights.Text = $text }
 }
 
+function Update-LossLine {
+    $w = $app.Net.Watch
+    $lossView.SetHistory($app.Net.LossHistory)
+    if ($w) { $lossView.SetCheck($w.History, $w.BestEpoch) } else { $lossView.SetCheck($null, 0) }
+}
+
 function Update-Everything {
     # Each step below runs the network, so the sample goes last: its values are the ones on show.
     Update-Sample
     Update-LessonView -Full
     Update-Stats
     Update-Weights
-    $lossView.SetHistory($app.Net.LossHistory)
+    Update-LossLine
     if (-not $app.Course) { Update-Curve }
 }
 
@@ -298,7 +315,11 @@ function Select-Neuron([int]$Layer, [int]$Index) {
 function New-Network {
     $sizes = @{ Inputs = $app.Lesson.InputNames ? $app.Lesson.InputNames.Count : 64; Outputs = $app.Lesson.OutputNames.Count }
     if ($app.Hidden.Count) { $sizes.Hidden = [int[]]$app.Hidden }
-    New-PSNeuronNetwork @sizes -Activation $cmbActivation.SelectedItem -OutputActivation $app.Lesson.Output -LearningRate $sldRate.Value
+    $net = New-PSNeuronNetwork @sizes -Activation $cmbActivation.SelectedItem -OutputActivation $app.Lesson.Output -LearningRate $sldRate.Value
+    $net.UseOptions($app.Options)
+    if ($app.Options.Start -ne 'Xavier') { $net.Reset($net.Seed) }
+    if ($app.StopAfter -and $app.Check) { $net.Watch = [PSNeuron.EarlyStop]::new($app.Check, $app.StopAfter) }
+    $net
 }
 
 function Use-Network($Net) {
@@ -373,6 +394,9 @@ function Open-Lesson([string]$Name) {
     $form.Cursor = 'WaitCursor'
     $app.LessonName = $Name
     $app.Lesson = $lessons[$Name]
+    $app.Whole = $null
+    $hadOptions = Test-OptionsOn
+    Clear-Options
     $app.Hidden = @($app.Lesson.Hidden)
     $app.Loading = $true
     $cmbActivation.SelectedItem = $app.Lesson.Activation
@@ -395,7 +419,7 @@ function Open-Lesson([string]$Name) {
     foreach ($k in $view.Keys) { $view[$k].Visible = $k -eq $app.Lesson.View }
     Use-Network (New-Network)
     $lossView.ForgetEarlier()
-    Set-Note 'Look around' 'Click any circle or line to see what it is doing. Press Train to let the network learn.'
+    Set-Note 'Look around' "Click any circle or line to see what it is doing. Press Train to let the network learn.$(if ($hadOptions) { ' More options are back to the usual settings.' })"
     $form.Cursor = 'Default'
 }
 
@@ -406,12 +430,24 @@ function Start-Training {
     Stop-Walk
     $app.Running = $true
     $app.Moved = ''
+    if ($app.Net.Watch) { $app.Net.Watch.GoOn() }
     $app.Owed = 1
     $app.LastTick = $app.Clock.Elapsed.TotalSeconds
     $app.RateFrom = @($app.LastTick, $app.Net.Epoch)
     $btnTrain.Text = 'Stop'
     $network.Flowing = $true
     Update-Change
+}
+
+function Stop-ByItself {
+    # The best weights are back, so the loss is no longer the one at the end of the line.
+    Stop-Training
+    $app.Moved = 'Stopped'
+    $app.Change = $null
+    Update-Everything
+    if ($app.Spot) { $app.Spot.Spot = $true }
+    if ($app.Course) { Update-CourseText } else { Update-Coach -Now }
+    Set-Note "Stopped by itself at epoch $('{0:N0}' -f $app.Net.Epoch)" "The examples set aside went best at epoch $('{0:N0}' -f $app.Net.Watch.BestEpoch), so the weights from then are back. The violet line in the graph shows it."
 }
 
 function Stop-Training {
@@ -462,13 +498,15 @@ function Invoke-Step {
     Stop-Walk
     $app.Moved = ''
     $before = $app.Net.Loss($app.Data)
+    if ($app.Net.Watch) { $app.Net.Watch.GoOn() }
     $form.Cursor = 'WaitCursor'
     $null = Invoke-Training 1 ([double]::MaxValue)
     $form.Cursor = 'Default'
     Update-Everything
     $after = $app.Net.LossHistory[$app.Net.LossHistory.Count - 1]
     $result = if ($after -lt $before) { 'The guesses got closer.' } else { 'The guesses got worse this time, which is common in single steps.' }
-    Set-Note "Epoch $('{0:N0}' -f $app.Net.Epoch)" ('Tried {0} and nudged the weights after each one. Loss went from {1} to {2}. {3}' -f (Format-Examples), (Format-Loss $before), (Format-Loss $after), $result)
+    Set-Note "Epoch $('{0:N0}' -f $app.Net.Epoch)" ('Tried {0} and nudged the weights {4}. Loss went from {1} to {2}. {3}' -f (Format-Examples), (Format-Loss $before), (Format-Loss $after), $result, (Format-Nudge))
+    if ($app.Net.Watch -and $app.Net.Watch.Stopped) { Stop-ByItself; return }
     Update-Coach -Now
 }
 
@@ -492,12 +530,13 @@ function Invoke-Frame {
         $done = Invoke-Training $most $(if ($cmbEngine.SelectedIndex -eq 1) { 90 } else { 22 })
         # Work it could not finish in time is forgotten, so slowing down takes effect at once.
         $app.Owed = if ($done -lt $most) { 1.0 } else { $app.Owed - $done }
+        if ($app.Net.Watch -and $app.Net.Watch.Stopped) { Stop-ByItself; return }
     }
     $slow = $app.Frame % 10 -eq 0
     Update-Sample
     if ($app.Lesson.View -ne 'Map' -or $app.Frame % 2 -eq 0) { Update-LessonView -Full:$slow }
     $network.Step()
-    $lossView.SetHistory($app.Net.LossHistory)
+    Update-LossLine
     if ($slow) {
         $app.Rate = ($app.Net.Epoch - $app.RateFrom[1]) / [math]::Max(0.001, $now - $app.RateFrom[0])
         $app.RateFrom = @($now, $app.Net.Epoch)
@@ -554,9 +593,9 @@ function Move-Sample([int]$By) {
     Stop-Walk
     if ($app.LessonName -eq 'Health') { Add-Reading; return }
     if ($app.LessonName -eq 'Words') {
-        $app.Sample = ($app.Sample + $By + $app.Data.Count) % $app.Data.Count
+        $app.Sample = ($app.Sample + $By + $app.Whole.Count) % $app.Whole.Count
         $view.Words.Box.Text = $app.TextLesson.Starts[$app.Sample]
-        Set-Note 'From its text' "In its sentences, the next word here is `"$($app.TextLesson.Names[[PSNeuron.FastNetwork]::Largest($app.Data.Targets[$app.Sample])])`"."
+        Set-Note 'From its text' "In its sentences, the next word here is `"$($app.TextLesson.Names[[PSNeuron.FastNetwork]::Largest($app.Whole.Targets[$app.Sample])])`"."
         return
     }
     if (-not $app.Data) { return }

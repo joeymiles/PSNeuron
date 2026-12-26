@@ -5,6 +5,8 @@ $activationNotes = @{
     Sigmoid = 'Squeezes any sum into 0 to 1. That suits a final yes or no. Between layers it learns slowly, because even at its steepest it passes on only a quarter of each correction.'
     tanh    = 'Squeezes any sum into -1 to 1. In the middle it is four times as steep as sigmoid, so corrections get through better and it usually learns faster.'
     ReLU    = 'Says 0 for any sum below zero and passes the rest on unchanged. Simple, quick and common in large networks. A neuron that is always below zero stops learning.'
+    'Leaky ReLU' = 'Like ReLU, but a hundredth of a sum below zero still gets through. That keeps a small slope there, so a neuron that says next to nothing can still recover.'
+    GELU    = 'Like ReLU with the corner rounded off. Large sums pass, very negative ones turn into almost 0, and in between it dips slightly below zero. Language models such as BERT and GPT-2 use it.'
 }
 
 function Get-NeuronSum([int]$Layer, [int]$Index) {
@@ -70,18 +72,19 @@ function Show-Advice($Advice) {
             $text = 'It repeats the readings very well, maybe too well.'
             $why = 'There is no narrow spot in the middle, so it can copy each reading straight across without learning how they belong together. It would copy a fault just as happily.'
         }
-        if ($app.LessonName -eq 'Words' -and $Advice.State -ne 'Edited') { $title, $text, $why, $edge = Get-WordAdvice $Advice $title $text $why $edge }
+        if ($app.LessonName -eq 'Words' -and $Advice.State -notin 'Edited', 'Stopped') { $title, $text, $why, $edge = Get-WordAdvice $Advice $title $text $why $edge }
         $guide.Show('Coach', $title, $text, $why, $null, $false, $edge)
         foreach ($t in $Advice.Try) { $buttons += @{ Text = $t.Label; Click = { param($d) Invoke-Try $d }; Data = $t; Primary = $first }; $first = $false }
-        if ($Advice.State -eq 'Memorizing' -and $app.LessonName -eq 'Digits' -and $app.Data.Count -lt $app.DigitData.Train.Count) { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
+        if ($Advice.State -eq 'Memorizing' -and $app.LessonName -eq 'Digits' -and $app.Whole.Count -lt $app.DigitData.Train.Count) { $buttons += @{ Text = 'Learn from 1,500'; Click = { Invoke-LessonButton 'Learn from 1,500'; Start-Training }; Primary = $true } }
     }
-    if ($Advice.State -in 'New', 'Edited') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
+    if ($Advice.State -in 'New', 'Edited', 'Stopped') { $buttons += @{ Text = 'Train'; Click = { Start-Training }; Primary = $true } }
     Set-GuideButtons $buttons
 }
 
 function Get-EditAdvice($Advice) {
     # The verdict goes by the training so far, which says nothing about what was changed since then.
     $h = $app.Net.LossHistory
+    if ($app.Moved -eq 'Stopped') { return Get-StopAdvice $Advice }
     if (-not $app.Moved -or -not $h.Count) { return $Advice }
     $last = $h[$h.Count - 1]
     $loss = $app.Net.Loss($app.Data)
@@ -98,6 +101,18 @@ function Get-EditAdvice($Advice) {
         default { 'What it had learned is in the weights, and some of them are different now. Press Train and watch it repair them.' }
     }
     [pscustomobject]@{ State = 'Edited'; Title = $title; Text = $text; Why = $why; Mood = 'Plain'; Try = @(); Learned = $Advice.Learned; Checkup = $Advice.Checkup }
+}
+
+function Get-StopAdvice($Advice) {
+    # Training ended by itself, and the weights are the ones from its best moment.
+    $w = $app.Net.Watch
+    $unseen = Format-Share $app.Net.Accuracy($app.Test)
+    [pscustomobject]@{
+        State = 'Stopped'; Title = 'It stopped by itself'; Mood = 'Good'; Learned = $Advice.Learned; Checkup = $Advice.Checkup
+        Text = "The $('{0:N0}' -f $app.Check.Count) examples set aside went best at epoch $('{0:N0}' -f $w.BestEpoch), with a loss of $(Format-Loss $w.Best). $($w.Patience) epochs went by without a better one, so those weights came back. It gets $unseen of the unseen test right."
+        Why = 'The practice loss would have kept falling, but from there on the network was mostly learning its examples by heart. Train gives it another try from here.'
+        Try = @()
+    }
 }
 
 function Watch-Unseen {
@@ -166,6 +181,11 @@ function Invoke-Try($Try) {
     if ($Try.LearningRate) { Set-Rate $Try.LearningRate }
     if ($Try.Activation) { Set-Activation $Try.Activation }
     if ($Try.Hidden) { $app.Hidden = @($Try.Hidden) }
+    if ($Try.Options) {
+        foreach ($k in $Try.Options.Keys) { $app.Options.$k = $Try.Options[$k] }
+        $app.Net.UseOptions($app.Options)
+        Update-OptionsButton
+    }
     if ($Try.Fresh) { Reset-Network } else { $lossView.KeepAsEarlier() }
     Set-Note 'Trying it' "$($Try.Label). $(if ($Try.Fresh) { 'It starts again from new random weights, so the gray line shows the run before.' } else { 'It carries on from where it was.' })"
     Start-Training
@@ -181,11 +201,12 @@ function New-LessonRace([string]$By) {
             $s = $lane[1]
             $p = @{ Inputs = $app.Data.InputCount; Outputs = $app.Data.OutputCount; Activation = $s.Activation; OutputActivation = $app.Lesson.Output; LearningRate = $s.Rate }
             if ($s.Hidden.Count) { $p.Hidden = [int[]]$s.Hidden }
-            $race.Lanes.Add([PSNeuron.Lane]@{ Label = $lane[0]; Networks = [PSNeuron.FastNetwork[]]@(foreach ($seed in 1..5) { New-PSNeuronNetwork @p -Seed $seed }) })
+            $all = foreach ($seed in 1..5) { $n = New-PSNeuronNetwork @p -Seed $seed; $n.UseOptions($s.Options); $n.Reset($seed); $n }
+            $race.Lanes.Add([PSNeuron.Lane]@{ Label = $lane[0]; Networks = [PSNeuron.FastNetwork[]]@($all) })
         }
         return $race
     }
-    $p = @{ Data = $app.Data; By = $By; Hidden = [int[]]$app.Hidden; Activation = $cmbActivation.SelectedItem; OutputActivation = $app.Lesson.Output; LearningRate = $sldRate.Value; Epochs = $app.Lesson.RaceEpochs }
+    $p = @{ Data = $app.Data; By = $By; Hidden = [int[]]$app.Hidden; Activation = $cmbActivation.SelectedItem; OutputActivation = $app.Lesson.Output; LearningRate = $(if ($By -eq 'Method') { (Get-Setup).PlainRate } else { $sldRate.Value }); Epochs = $app.Lesson.RaceEpochs; Options = $app.Options }
     if ($By -eq 'Size') { $p.Sizes = $app.Lesson.Sizes }
     New-PSNeuronRace @p
 }
@@ -210,11 +231,16 @@ function Get-RaceStory([string]$By, [object[]]$Results) {
     $story = if (-not $best.Count) { 'None of these got there in the time given. ' }
     elseif ($best.Count -gt 1 -and $best[1].ReadyAt -le $best[0].ReadyAt * 1.3) { "$($best[0].Label) and $($best[1].Label) were about equally quick here. " }
     else { "$($best[0].Label) got there first here, after $(Format-Epochs $best[0].ReadyAt). " }
-    if ($failed.Count -and $best.Count) { $story += "$(($failed | ForEach-Object Label) -join ' and ') didn't get there in time. " }
+    if ($failed.Count -and $best.Count) { $story += "$(Join-Words @($failed | ForEach-Object Label)) didn't get there in time. " }
     $risky = @($Results | Where-Object { $_.ReadyAt -and $_.Worked -lt $_.Starts })
-    if ($risky.Count) { $story += "$($risky[0].Label) worked from only $($risky[0].Worked) of $($risky[0].Starts) random starts, so it depends on luck. " }
+    if ($risky.Count) {
+        $least = ($risky | Measure-Object Worked -Minimum).Minimum
+        $same = @($risky | Where-Object Worked -EQ $least)
+        $story += "$(Join-Words @($same | ForEach-Object Label)) worked from only $least of $($same[0].Starts) random starts, so $(if ($same.Count -eq 1) { 'it depends' } else { 'they depend' }) on luck. "
+    }
     $why = switch ($By) {
-        'Activation' { 'Sigmoid passes on at most a quarter of each correction, and that shrinks with every layer. Tanh and ReLU pass on up to all of it, so they usually learn sooner. ReLU neurons can fall silent for good, which is why it sometimes depends on the start.' }
+        'Activation' { 'Sigmoid passes on at most a quarter of each correction, and that shrinks with every layer. The others can pass on all of it, so they usually learn sooner. ReLU neurons can fall silent for good, which is why it sometimes depends on the start. Leaky ReLU and GELU were made so that a neuron keeps some slope below zero, which gives it a chance to recover.' }
+        'Method' { 'Plain steps follow only the latest mistake. Momentum keeps part of its speed, so steps that agree add up. Adam gives every weight a step size of its own. Each got a learning rate that suits it, because the same rate would make momentum and Adam take much bigger steps. None of them is always the best.' }
         'LearningRate' { 'The learning rate is the size of each step. Small steps are safe but slow. Bigger ones are faster until they start stepping over the answer. The right size depends on the problem, so people try a few, as you just did.' }
         'Size' {
             if ($app.LessonName -eq 'Health') { 'The middle layer is a narrow gate. With one neuron there, too little gets through to rebuild six readings. The sample was made from two hidden causes, how busy the server is and how much disk it uses, so two neurons are enough.' }
@@ -230,10 +256,11 @@ function Get-RaceStory([string]$By, [object[]]$Results) {
 
 function Get-LaneSetup($Lane) {
     $n = $Lane.Networks[0]; $sizes = $n.GetSizes()
-    @{ Hidden = @(if ($sizes.Count -gt 2) { $sizes[1..($sizes.Count - 2)] }); Activation = $n.Activation; Rate = [math]::Round([double]$n.LearningRate, 5) }
+    @{ Options = $n.GetOptions(); StopAfter = $app.StopAfter; PlainRate = $(if ($n.GetOptions().Method -eq 'Plain') { [math]::Round([double]$n.LearningRate, 5) } else { (Get-Setup).PlainRate }); Hidden = @(if ($sizes.Count -gt 2) { $sizes[1..($sizes.Count - 2)] }); Activation = $n.Activation; Rate = [math]::Round([double]$n.LearningRate, 5) }
 }
 
 function Update-Race {
+    if ($compare.By -eq 'Others') { Update-Methods; return }
     $race = $compare.Race
     if (-not $race -or $compare.Finished) { return }
     $finished = $race.Run(30)
@@ -258,7 +285,7 @@ function Update-Race {
     $compare.View.SetRows([PSNeuron.Ui.RaceView+Row[]]@($rows), $race.Epochs)
     if ($finished) {
         $compare.Finished = $true
-        $app.Compared = $true
+        $app.Compared = $compare.By
         $compare.Results = $results
         $compare.Text.Note = Get-RaceStory $compare.By $results
         $compare.Text.Heading = 'What this shows'
@@ -283,7 +310,12 @@ function Start-Race([string]$By) {
     $compare.Finished = $false
     $compare.Use.Visible = $false
     foreach ($b in $compare.Tabs) { $b.Checked = $b.Tag -eq $By }
-    $compare.Text.Note = "Each setting starts five times from different random weights, because one start can be lucky or unlucky. The lines show the middle one. Everything else stays as you set it."
+    $others = $By -eq 'Others'
+    $compare.Methods.Visible = $others; $compare.Detail.Visible = $others
+    $compare.View.Visible = -not $others
+    if ($others) { $compare.Text.SetBounds((Px 16), (Px 376), (Px 928), (Px 106)); Start-Methods; return }
+    $compare.Text.SetBounds((Px 16), (Px 478), (Px 928), (Px 148))
+    $compare.Text.Note = "Each setting starts five times from different random weights, because one start can be lucky or unlucky. The lines show the middle one. Everything else stays as you set it.$(if ($app.StopAfter) { ' Here all of them train for the same time, so stopping early is left out.' })"
     if ($By -eq 'Activation' -and -not $app.Hidden.Count) {
         $compare.Race = $null
         $compare.View.SetRows([PSNeuron.Ui.RaceView+Row[]]@(), 1)
@@ -301,32 +333,38 @@ function Start-Race([string]$By) {
 }
 
 function New-CompareWindow {
-    $window = [Windows.Forms.Form]@{ Text = "Compare settings: $($app.Lesson.Title)"; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new((Px 820), (Px 640)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true; Icon = $form.Icon }
+    $window = [Windows.Forms.Form]@{ Text = "Compare settings: $($app.Lesson.Title)"; BackColor = $theme::Surface; ForeColor = $theme::Text; Font = $theme::Body; ClientSize = [Drawing.Size]::new((Px 960), (Px 640)); StartPosition = 'CenterParent'; AutoScaleMode = 'None'; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; ShowInTaskbar = $false; KeyPreview = $true; Icon = $form.Icon }
     $window.add_HandleCreated({ $theme::DarkTitleBar($this) })
     $window.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
     $script:compare = @{ Window = $window; Race = $null; Finished = $false; Frame = 0; Results = $null; By = $null; Tabs = @(); Use = $null; Chosen = $null; Current = -1 }
     $x = Px 16
-    foreach ($t in @(if ($app.Change) { , @('Change', 'Your change') }) + @(, @('Activation', 'Activation')) + @(, @('LearningRate', 'Learning rate')) + @(, @('Size', 'Network size'))) {
+    foreach ($t in @(if ($app.Change) { , @('Change', 'Your change') }) + @(, @('Activation', 'Activation')) + @(, @('LearningRate', 'Learning rate')) + @(, @('Size', 'Network size')) + @(, @('Method', 'Learning method')) + @(, @('Others', 'Other methods'))) {
         $b = New-Button $t[1] { Start-Race $this.Tag } $window -Tab
         $b.Tag = $t[0]
-        $b.SetBounds($x, (Px 10), (Px 124), (Px 34)); $x += Px 128
+        $width = [Windows.Forms.TextRenderer]::MeasureText($t[1], $theme::Body).Width + (Px 20)
+        $b.SetBounds($x, (Px 10), $width, (Px 34)); $x += $width + (Px 2)
         $compare.Tabs += $b
     }
     $compare.Use = New-Button 'Use this' { $compare.Chosen = $this.Tag; $compare.Window.Close() } $window -Primary
-    $compare.Use.SetBounds((Px 584), (Px 11), (Px 220), (Px 32))
+    $compare.Use.SetBounds((Px 724), (Px 11), (Px 220), (Px 32))
     $compare.Use.Visible = $false
     $compare.View = [PSNeuron.Ui.RaceView]::new()
-    $compare.View.SetBounds(0, (Px 52), (Px 820), (Px 420))
+    $compare.View.SetBounds(0, (Px 52), (Px 960), (Px 420))
+    $compare.Methods = [PSNeuron.Ui.MethodView]@{ Visible = $false }
+    $compare.Methods.SetBounds(0, (Px 52), (Px 960), (Px 318))
+    $compare.Methods.add_Picked({ param($i) Show-Method $i })
     $compare.Text = [PSNeuron.Ui.NoteCard]@{ TextFont = $theme::Body }
-    $compare.Text.SetBounds((Px 16), (Px 478), (Px 788), (Px 148))
-    $window.Controls.AddRange(@($compare.View, $compare.Text))
+    $compare.Text.SetBounds((Px 16), (Px 478), (Px 928), (Px 148))
+    $compare.Detail = [PSNeuron.Ui.NoteCard]@{ TextFont = $theme::Body; Edge = $theme::Amber; Visible = $false }
+    $compare.Detail.SetBounds((Px 16), (Px 490), (Px 928), (Px 138))
+    $window.Controls.AddRange(@($compare.View, $compare.Methods, $compare.Text, $compare.Detail))
 }
 
 function Use-Choice($Choice) {
     # Takes over the winner of a comparison, with fresh weights as in the comparison.
     $before = Get-Setup
     Use-Setup $Choice.Setup
-    Show-Change Compare $before "You are now using $($Choice.Label)" "It got there first in the comparison. The network starts again from new random weights: $(Format-Layers $app.Hidden), $($app.Net.Activation), learning rate $($Choice.Setup.Rate)." 'The winner on this problem may lose on another one. That is why people compare instead of trusting a rule.'
+    Show-Change Compare $before "You are now using $($Choice.Label)" "It got there first in the comparison. The network starts again from new random weights: $(Format-Layers $app.Hidden), $($app.Net.Activation), learning rate $($Choice.Setup.Rate)$(if ($on = Format-Options $app.Options 0) { ", $on" })." 'The winner on this problem may lose on another one. That is why people compare instead of trusting a rule.'
 }
 
 function Show-Compare([string]$By) {

@@ -12,7 +12,7 @@ namespace PSNeuron
         /// <summary>0 is no better than always giving the average answer, 1 is perfect.</summary>
         public double Learned { get { return GuessLoss <= 0 ? 0 : 1 - Loss / GuessLoss; } }
         public double Accuracy { get; private set; }
-        /// <summary>Hidden neurons that say 0 for every row. With ReLU they have stopped learning.</summary>
+        /// <summary>Hidden neurons that say 0 for every row, which only happens with ReLU. They have stopped learning.</summary>
         public int Silent { get; private set; }
         /// <summary>Hidden neurons pushed so far along a flat part of their curve that they barely learn.</summary>
         public int Stuck { get; private set; }
@@ -69,12 +69,14 @@ namespace PSNeuron
                     {
                         float v = said[l + 1][j];
                         // As a share of the steepest the curve can be: 1/4 for sigmoid, 1 for the others.
-                        slope[l][j] += net.Activation == "Sigmoid" ? 4 * v * (1 - v) : net.Activation == "tanh" ? 1 - v * v : v > 0 ? 1 : 0;
+                        slope[l][j] += net.Activation == "Sigmoid" ? 4 * v * (1 - v) : net.Activation == "tanh" ? 1 - v * v : net.Activation == "GELU" ? Math.Abs(net.SlopeOf(l, j)) : v > 0 ? 1 : 0;
                     }
             }
             foreach (double[] layer in slope)
                 foreach (double s in layer)
                 {
+                    // Leaky ReLU keeps a slope everywhere, so none of its neurons is ever cut off.
+                    if (net.Activation == "Leaky ReLU") continue;
                     if (net.Activation == "ReLU") { if (s == 0) Silent++; }
                     else if (s / inputs.Length < 0.05) Stuck++;
                 }

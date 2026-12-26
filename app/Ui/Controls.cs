@@ -27,6 +27,7 @@ namespace PSNeuron.Ui
         public static readonly Color RedText = Color.FromArgb(255, 56, 48);
         public static readonly Color Blue = Color.FromArgb(110, 164, 230);
         public static readonly Color Amber = Color.FromArgb(242, 185, 85);
+        public static readonly Color Violet = Color.FromArgb(182, 146, 242);
         public static readonly Color Green = Color.FromArgb(84, 200, 130);
 
         /// <summary>1 at normal size, 2 on a screen set to 200%.</summary>
@@ -643,6 +644,14 @@ namespace PSNeuron.Ui
         public string Heading { get; set; }
         public Font TextFont { get; set; }
         public NoteCard() { TextFont = Theme.Small; }
+
+        /// <summary>How tall the card has to be for its words, so the tests can check that they fit.</summary>
+        public float ContentHeight(Graphics g)
+        {
+            float y = Px(8) + (string.IsNullOrEmpty(Heading) ? 0 : Px(22));
+            foreach (string line in note.Split('\n')) y += g.MeasureString(line.Length == 0 ? "x" : line, TextFont, Width - Px(20)).Height;
+            return y;
+        }
 
         protected override void Draw(Graphics g)
         {

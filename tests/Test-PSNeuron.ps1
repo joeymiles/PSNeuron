@@ -31,6 +31,8 @@ foreach ($case in @(
         @{ Hidden = @(3); Act = 'Sigmoid'; Out = 'Sigmoid'; Outputs = 1 }
         @{ Hidden = @(9, 5); Act = 'tanh'; Out = 'Linear'; Outputs = 2 }
         @{ Hidden = @(12); Act = 'ReLU'; Out = 'Softmax'; Outputs = 3 }
+        @{ Hidden = @(8, 4); Act = 'Leaky ReLU'; Out = 'Sigmoid'; Outputs = 1 }
+        @{ Hidden = @(8, 4); Act = 'GELU'; Out = 'Softmax'; Outputs = 3 }
         @{ Hidden = @(); Act = 'Sigmoid'; Out = 'Sigmoid'; Outputs = 1 }
     )) {
     $name = "$($case.Hidden -join ',') $($case.Act)/$($case.Out)"
@@ -127,6 +129,161 @@ Test 'the PowerShell engine keeps its best weights' {
         $best = ($classic.GetLossHistoryArray() | Measure-Object -Minimum).Minimum
         Assert ($classic.CalculateLoss($rows) -le $best * 1.0001) 'Ended on worse weights.'
     }
+}
+
+Write-Host 'Training options'
+# What one step should do, worked out again here in the plainest way: the average correction of all
+# rows, shortened if it is too long, then turned into a step by the chosen method.
+$reference = {
+    param($Net, $Data, [int]$Steps)
+    $o = $Net.GetOptions(); $rate = [double]$Net.LearningRate; $sizes = $Net.GetSizes()
+    $probe = New-PSNeuronNetwork -Inputs $sizes[0] -Hidden $sizes[1] -Outputs $sizes[2] -Activation $Net.Activation -OutputActivation $Net.OutputActivation -LearningRate 1 -Seed 1
+    $w = @($Net.CloneWeights() | ForEach-Object { , [double[]]$_ })
+    $m = @($w | ForEach-Object { , [double[]]::new($_.Count) }); $v = @($w | ForEach-Object { , [double[]]::new($_.Count) })
+    foreach ($t in 1..$Steps) {
+        $g = @($w | ForEach-Object { , [double[]]::new($_.Count) })
+        for ($r = 0; $r -lt $Data.Count; $r++) {
+            $probe.RestoreWeights([float[][]]@($w | ForEach-Object { , [float[]]$_ }))
+            $probe.TrainSample($Data.Inputs[$r], $Data.Targets[$r])
+            $after = $probe.CloneWeights()
+            for ($l = 0; $l -lt 2; $l++) { for ($i = 0; $i -lt $w[$l].Count; $i++) { $g[$l][$i] += ([float]$w[$l][$i] - $after[$l][$i]) / $Data.Count } }
+        }
+        $sum = 0.0
+        foreach ($layer in $g) { foreach ($x in $layer) { $sum += $x * $x } }
+        $by = if ($o.ClipAt -gt 0 -and [math]::Sqrt($sum) -gt $o.ClipAt) { $o.ClipAt / [math]::Sqrt($sum) } else { 1.0 }
+        for ($l = 0; $l -lt 2; $l++) {
+            for ($i = 0; $i -lt $w[$l].Count; $i++) {
+                $x = $g[$l][$i] * $by
+                $isBias = $i % ($sizes[$l] + 1) -eq $sizes[$l]
+                if (-not $isBias) { $w[$l][$i] *= 1 - $rate * $o.WeightDecay }
+                $w[$l][$i] -= switch ($o.Method) {
+                    'Plain' { $rate * $x }
+                    'Momentum' { $m[$l][$i] = 0.9 * $m[$l][$i] + $x; $rate * $m[$l][$i] }
+                    'Adam' {
+                        $m[$l][$i] = 0.9 * $m[$l][$i] + 0.1 * $x; $v[$l][$i] = 0.999 * $v[$l][$i] + 0.001 * $x * $x
+                        $rate * ($m[$l][$i] / (1 - [math]::Pow(0.9, $t))) / ([math]::Sqrt($v[$l][$i] / (1 - [math]::Pow(0.999, $t))) + 1e-8)
+                    }
+                }
+            }
+        }
+    }
+    , $w
+}
+foreach ($case in @(
+        @{ Method = 'Plain'; LearningRate = 0.5 }
+        @{ Method = 'Plain'; LearningRate = 0.5; ClipAt = 0.05; WeightDecay = 0.1 }
+        @{ Method = 'Momentum'; LearningRate = 0.2 }
+        @{ Method = 'Momentum'; LearningRate = 0.2; WeightDecay = 0.1 }
+        @{ Method = 'Adam'; LearningRate = 0.02 }
+        @{ Method = 'Adam'; LearningRate = 0.02; ClipAt = 0.05; WeightDecay = 0.1 }
+    )) {
+    Test "$(($case.Keys | Sort-Object -Descending | ForEach-Object { "$_ $($case[$_])" }) -join ', ') takes the right steps" {
+        $net = New-PSNeuronNetwork -Inputs 2 -Hidden 5 -Outputs 1 -Activation tanh -BatchSize 0 -Seed 3 @case
+        $want = & $reference $net $xor 6
+        $null = $net.TrainFor($xor, 6, [double]::MaxValue)
+        $have = $net.CloneWeights(); $gap = 0.0
+        for ($l = 0; $l -lt 2; $l++) { for ($i = 0; $i -lt $have[$l].Count; $i++) { $gap = [math]::Max($gap, [math]::Abs($have[$l][$i] - $want[$l][$i])) } }
+        # The correction is measured from rounded weights, and Adam makes tiny ones as large as the rest.
+        Assert ($gap -lt 2e-4) "Weights are off by $gap"
+    }
+}
+Test 'groups of one with an option that does nothing match the plain step' {
+    $a = New-PSNeuronNetwork -Inputs 2 -Hidden 4 -Outputs 1 -LearningRate 0.5 -Seed 2
+    $b = New-PSNeuronNetwork -Inputs 2 -Hidden 4 -Outputs 1 -LearningRate 0.5 -Seed 2 -ClipAt 1000
+    $null = $a.TrainFor($xor, 200, [double]::MaxValue); $null = $b.TrainFor($xor, 200, [double]::MaxValue)
+    Assert ((LargestWeightGap $a $b) -lt 1e-4) 'They went different ways.'
+}
+Test 'schedules rise and fall as they say' {
+    $o = [PSNeuron.TrainingOptions]@{ Schedule = 'Cosine' }
+    foreach ($pair in @((0, 1), (0.5, 0.505), (1, 0.01), (3, 0.01))) { Assert ([math]::Abs($o.RateFactor($pair[0]) - $pair[1]) -lt 1e-9) "Cosine at $($pair[0]): $($o.RateFactor($pair[0]))" }
+    $o.Schedule = 'Warmup'
+    foreach ($pair in @((0, 0.01), (0.05, 0.5), (0.1, 1), (1, 0.01))) { Assert ([math]::Abs($o.RateFactor($pair[0]) - $pair[1]) -lt 1e-9) "Warm-up at $($pair[0]): $($o.RateFactor($pair[0]))" }
+    $net = New-PSNeuronNetwork -Inputs 2 -Hidden 3 -Outputs 1 -LearningRate 0.5 -Seed 1 -Schedule Cosine -ScheduleEpochs 10
+    $null = $net.TrainFor($xor, 10, [double]::MaxValue)
+    Assert ([math]::Abs($net.CurrentRate - 0.005) -lt 1e-6) "The rate ended at $($net.CurrentRate)"
+}
+Test 'dropout only takes part in training' {
+    $net = New-PSNeuronNetwork -Inputs 2 -Hidden 40 -Outputs 1 -Activation tanh -LearningRate 0.05 -Seed 1 -Dropout 0.5
+    $null = $net.TrainFor($xor, 300, [double]::MaxValue)
+    $a = $net.Predict($xor.Inputs[1])[0]; $b = $net.Predict($xor.Inputs[1])[0]
+    Assert ($a -eq $b) 'The same question got two answers.'
+    Assert ($net.Loss($xor) -lt 0.25) 'It learned nothing.'
+}
+Test 'starting weights follow the chosen range' {
+    foreach ($start in 'Xavier', 'He', 'Zero') {
+        $net = New-PSNeuronNetwork -Inputs 100 -Hidden 200 -Outputs 1 -Activation ReLU -Seed 1 -Start $start
+        $w = [float[]]$net.CloneWeights()[0]
+        $largest = ($w | ForEach-Object { [math]::Abs($_) } | Measure-Object -Maximum).Maximum
+        $limit = switch ($start) { 'Xavier' { [math]::Sqrt(6 / 300) } 'He' { [math]::Sqrt(6 / 100) } 'Zero' { 0 } }
+        Assert ($largest -le $limit + 1e-6 -and $largest -ge 0.98 * $limit) "$start reaches $largest instead of $limit"
+    }
+}
+Test 'early stopping brings back the best weights' {
+    $lesson = New-PSNeuronTextLesson (Get-Content (Join-Path $root 'data' 'next-word.txt'))
+    $net = New-PSNeuronNetwork -Inputs $lesson.Data.InputCount -Hidden 16 -Outputs $lesson.Names.Count -Activation tanh -OutputActivation Softmax -LearningRate 0.05 -Seed 1
+    $net.Watch = [PSNeuron.EarlyStop]::new($lesson.Test, 10)
+    $null = $net.TrainFor($lesson.Data, 300, [double]::MaxValue)
+    $w = $net.Watch
+    Assert ($w.Stopped -and $net.Epoch -eq $w.BestEpoch + 10) "Stopped at $($net.Epoch), best at $($w.BestEpoch)"
+    Assert ([math]::Abs($net.Loss($lesson.Test) - $w.Best) -lt 1e-9) 'These are not the best weights.'
+}
+Test 'a network keeps its options when it is saved' {
+    $file = Join-Path ([IO.Path]::GetTempPath()) "psneuron-$([guid]::NewGuid()).json"
+    try {
+        $net = New-PSNeuronNetwork -Inputs 2 -Hidden 3 -Outputs 1 -Activation GELU -Method Adam -LearningRate 0.01 -BatchSize 8 -Schedule Warmup -ScheduleEpochs 50 -WeightDecay 0.01 -Dropout 0.1 -ClipAt 1 -Start He
+        Export-PSNeuronNetwork $net $file
+        Assert ((Import-PSNeuronNetwork $file).GetOptions().Key -eq $net.GetOptions().Key) 'The options changed.'
+        Export-PSNeuronNetwork (New-PSNeuronNetwork -Inputs 2 -Outputs 1) $file
+        Assert (-not (Get-Content $file -Raw | ConvertFrom-Json).training) 'An ordinary network was saved with options.'
+        Assert ((Import-PSNeuronNetwork $file).GetOptions().IsPlain) 'An ordinary network came back with options.'
+    }
+    finally { Remove-Item $file -ErrorAction Ignore }
+}
+Test 'the PowerShell engine refuses options it does not have' {
+    AssertThrows { Invoke-PSNeuronTraining (New-PSNeuronNetwork -Inputs 2 -Hidden 3 -Outputs 1 -Method Adam) $xor -Engine PowerShell } '*only takes plain steps*'
+}
+
+Write-Host 'Scores and other methods'
+Test 'precision, recall and F1 match a count by hand' {
+    # 100 rows, 5 of them class 1. It says class 1 four times and is right three times.
+    $answers = [int[]](@(1) * 5 + @(0) * 95)
+    $said = [int[]](@(1) * 3 + @(0) * 2 + @(1) + @(0) * 94)
+    $card = [PSNeuron.ScoreCard]::new($answers, $said, 2)
+    Assert ($card.Precision(1) -eq 0.75 -and $card.Recall(1) -eq 0.6) "$($card.Precision(1)) and $($card.Recall(1))"
+    Assert ([math]::Abs($card.F1(1) - 2 * 0.75 * 0.6 / 1.35) -lt 1e-12) "F1 is $($card.F1(1))"
+    Assert ($card.Accuracy -eq 0.97 -and $card.AlwaysTheSame -eq 0.95) "Accuracy $($card.Accuracy)"
+    Assert (($card.WorstMixUp() -join ',') -eq '1,0,2') "Worst mix-up $($card.WorstMixUp())"
+    $never = @(Get-PSNeuronScore -Card ([PSNeuron.ScoreCard]::new($answers, [int[]]::new(100), 2)) -Names Healthy, Fault)
+    Assert ($never[1].Answer -eq 'Fault' -and $null -eq $never[1].Precision -and $never[1].Recall -eq 0) 'An answer that was never given should have no precision.'
+}
+Test 'moving the limit trades precision for recall' {
+    $data = New-PSNeuronDataset -Rows (Get-PSNeuronDotData -Pattern Moons) -InputCount 2
+    $net = New-PSNeuronNetwork -Inputs 2 -Outputs 1 -LearningRate 0.1 -Seed 1
+    $null = $net.TrainFor($data, 200, [double]::MaxValue)
+    $low, $high = foreach ($limit in 0.1, 0.9) { (Get-PSNeuronScore $net $data -Limit $limit)[1] }
+    Assert ($low.Recall -gt $high.Recall -and $low.Precision -lt $high.Precision) "$low $high"
+}
+Test 'the other methods learn what they should, and no more' {
+    $circle = New-PSNeuronDataset -Rows (Get-PSNeuronDotData) -InputCount 2
+    $r = @{}; Compare-PSNeuronMethod $circle | ForEach-Object { $r[$_.Method] = $_.Practice }
+    # One straight border can't go around a circle. The other three can.
+    Assert ($r['Logistic regression'] -lt 0.75) "Logistic regression got $($r['Logistic regression'])"
+    foreach ($m in 'Naive Bayes', 'Decision tree', 'Nearest neighbors') { Assert ($r[$m] -gt 0.95) "$m got $($r[$m])" }
+    $digits = Import-PSNeuronDigit
+    foreach ($m in Compare-PSNeuronMethod $digits.Train -TestData $digits.Test) { Assert ($m.Unseen -gt 0.7) "$($m.Method) reads $($m.Unseen)" }
+}
+Test 'a tree can show its questions and neighbors can be looked up' {
+    $and = New-PSNeuronDataset -Rows @((0, 0, 0), (0, 1, 0), (1, 0, 0), (1, 1, 1)) -InputCount 2
+    $tree = [PSNeuron.DecisionTree]::new(); $tree.Learn($and)
+    $limits = [Collections.Generic.List[float]]::new()
+    $path = $tree.Path([float[]](1, 1), $limits)
+    Assert ($path.Count -eq 2 -and $limits[0] -eq 0.5 -and $tree.Answer([float[]](1, 1)) -eq 1) "It asked $($path.Count) questions."
+    $near = [PSNeuron.NearestNeighbors]::new(); $near.Learn($and)
+    Assert ($near.Closest([float[]](0.9, 0.2))[0] -eq 2) 'The closest example is not the closest.'
+}
+Test 'faults in the test set are marked as faults' {
+    $t = New-PSNeuronFaultTest
+    Assert ($t.Readings.Count -eq 1000 -and ($t.IsFault | Measure-Object -Sum).Sum -eq 50) 'Unexpected counts.'
 }
 
 Write-Host 'Commands'
