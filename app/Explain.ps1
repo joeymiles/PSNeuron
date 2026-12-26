@@ -54,10 +54,12 @@ function Format-Loss([double]$Value) { if ($Value -lt 0.001) { $Value.ToString('
 
 function Format-Examples { if ($app.Data.Count -eq 1) { 'the only example' } else { 'all {0:N0} examples' -f $app.Data.Count } }
 
+function Format-Nudge { switch ($app.Options.BatchSize) { 1 { 'after each one' } 0 { 'once, after all of them' } default { "after every $_" } } }
+
 function Get-TrainingNote {
     $h = $app.Net.LossHistory
     if ($h.Count -lt 2) { return 'Each epoch tries every example once and nudges the weights towards a better answer.' }
-    'Each epoch tries {0} and nudges every weight after each one. Loss went from {1} to {2}.{3}' -f (Format-Examples), (Format-Loss $h[0]), (Format-Loss $h[$h.Count - 1]), $(if (-not $app.Course) { ' The coach below says what that means.' })
+    'Each epoch tries {0} and nudges every weight {4}. Loss went from {1} to {2}.{3}' -f (Format-Examples), (Format-Loss $h[0]), (Format-Loss $h[$h.Count - 1]), $(if (-not $app.Course) { ' The coach below says what that means.' }), (Format-Nudge)
 }
 
 $helpText = @'
@@ -65,13 +67,17 @@ FINDING YOUR WAY
 - Courses, at the top right, has two courses. Pause whenever you like: your place is kept, and Continue course takes you back to it.
 - The tabs at the top are lessons to explore on your own. Opening one pauses the course.
 - The space at the bottom always tells you what is going on. In a course it shows the step, otherwise it is your coach. When you change a layer, a neuron, the learning rate or the activation, it explains what you did and follows the effect.
-- Compare settings, on the right, trains several choices side by side and shows which works best.
+- Compare settings, on the right, trains several choices side by side and shows which works best. Its last tab puts your network next to four simpler methods.
+- More options holds the tools people add to training, such as momentum, Adam, weight decay and stopping early. All of them are off until you pick one. The number on the button says how many are on.
+- Score card shows which answers get mixed up, and how far you can trust each one.
 
 WHAT YOU ARE LOOKING AT
 Circles are neurons. Lines are weights: how strongly one neuron listens to another. Red means positive and blue means negative, everywhere: a red line adds, a blue line subtracts, and thicker lines count for more. A bright red circle is saying something near 1.
 
 TRAINING
 An epoch tries every example once. After each example, every weight is nudged a little so the next guess is less wrong. Loss measures how wrong the guesses are, and lower is better.
+
+Where the network picks one of several answers, the loss is called cross-entropy: it grows quickly when the network was sure and wrong. In the other lessons it is the average of the squared mistakes.
 
 WORDS
 - Neuron: adds up its weighted inputs and bends the total with a curve.
@@ -85,9 +91,35 @@ WORDS
 - Gradient descent: moving every weight a little in the direction that lowers the loss.
 - Backpropagation: working out each weight's share of the blame, from the answer back to the inputs.
 - Overfitting: remembering the examples instead of learning from them.
+- Underfitting: the network is too simple, or too held back, to learn even its own examples.
+- Vanishing gradient: corrections that shrink from layer to layer until the first layers hardly learn.
+- Exploding gradient: corrections that grow from step to step until the numbers blow up.
 - Backbone and heads: one shared first part of a network, and small parts on top that each answer one question.
 - Next word: the task chat assistants are trained on. Guess a word, add it, and guess again.
 - Attention: each part of the answer learns which inputs to look at, and how much.
+
+MORE OPTIONS
+- Momentum: each step keeps part of the speed of the one before.
+- Adam: every weight gets a step size of its own. It needs a much lower learning rate.
+- Mini-batch: a group of examples that share one step.
+- Learning rate schedule: a plan that changes the learning rate during training.
+- Gradient clipping: shortening corrections that are too large.
+- Weight decay: pulling every weight a little towards 0, so only useful ones stay large.
+- Dropout: letting some hidden neurons sit out, so none of them becomes too important.
+- Early stopping: ending the training when examples it doesn't learn from stop getting better.
+
+SCORES
+- Accuracy: the share of answers that are right. It can mislead when one answer is much more common than the others.
+- Precision: when it gives an answer, how often is it right?
+- Recall: of all the examples with that answer, how many does it find?
+- F1: precision and recall in one number, which is only high when both are.
+- Confusion matrix: a table of what it said against what was right.
+
+OTHER METHODS
+- Naive Bayes: counts how often each input goes with each answer, and combines those chances.
+- Logistic regression: adds up the inputs with one weight each. It is a network without a hidden layer.
+- Decision tree: a chain of yes-or-no questions.
+- Nearest neighbors: looks up the most similar examples and lets them vote.
 
 HOW TO GET BETTER RESULTS
 Change one thing at a time. If the loss jumps around, lower the learning rate. If it barely moves, raise it or give it more time. If it levels off too early, add neurons. If it does well on its examples but badly on new ones, get more examples. The coach at the bottom checks these for you.

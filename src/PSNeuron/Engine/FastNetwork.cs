@@ -62,16 +62,26 @@ namespace PSNeuron
         readonly float[][] weights;
         readonly float[][] values;
         readonly float[][] deltas;
+        // What each neuron added up, before its curve. GELU needs it to know its own slope.
+        readonly float[][] sums;
         string activation = "Sigmoid";
         string outputActivation = "Sigmoid";
         Random random;
         int[] order;
         int position;
+        TrainingOptions options = new TrainingOptions();
+        int scheduleFrom, steps;
+        // Only made when an option needs them: the collected corrections, what Momentum and Adam
+        // remember, and which hidden neurons take part in the current example.
+        float[][] gradients, speeds, sizesSeen, taking;
+        bool dropping;
 
         public float LearningRate { get; set; }
         public int Epoch { get; private set; }
         public int Seed { get; private set; }
         public List<double> LossHistory { get; private set; }
+        /// <summary>When set, training stops by itself once its check examples no longer improve.</summary>
+        public EarlyStop Watch { get; set; }
 
         public FastNetwork(int[] layerSizes, string activation, string outputActivation, float learningRate, int seed)
         {
@@ -86,12 +96,14 @@ namespace PSNeuron
             OutputActivation = outputActivation;
             weights = new float[sizes.Length - 1][];
             deltas = new float[sizes.Length - 1][];
+            sums = new float[sizes.Length - 1][];
             values = new float[sizes.Length][];
             values[0] = new float[sizes[0]];
             for (int l = 0; l < weights.Length; l++)
             {
                 weights[l] = new float[sizes[l + 1] * (sizes[l] + 1)];
                 deltas[l] = new float[sizes[l + 1]];
+                sums[l] = new float[sizes[l + 1]];
                 values[l + 1] = new float[sizes[l + 1]];
             }
             Reset(seed);
@@ -119,11 +131,13 @@ namespace PSNeuron
                 case "sigmoid": return "Sigmoid";
                 case "relu": return "ReLU";
                 case "tanh": return "tanh";
+                case "leaky relu": case "leakyrelu": if (!output) return "Leaky ReLU"; break;
+                case "gelu": if (!output) return "GELU"; break;
                 case "linear": if (output) return "Linear"; break;
                 case "softmax": if (output) return "Softmax"; break;
             }
             throw new ArgumentException("Unsupported activation function: " + name +
-                (output ? " (use Sigmoid, ReLU, tanh, Linear or Softmax)" : " (use Sigmoid, ReLU or tanh)"));
+                (output ? " (use Sigmoid, ReLU, tanh, Linear or Softmax)" : " (use Sigmoid, ReLU, tanh, Leaky ReLU or GELU)"));
         }
 
         /// <summary>Starts again with new random weights.</summary>
@@ -137,6 +151,36 @@ namespace PSNeuron
             order = null;
             position = 0;
             LossHistory.Clear();
+            scheduleFrom = 0;
+            ForgetSteps();
+        }
+
+        /// <summary>A copy of the training options. Use UseOptions to change them.</summary>
+        public TrainingOptions GetOptions() { return options.Clone(); }
+
+        /// <summary>
+        /// Takes over training options from the next step on. A schedule begins now. Another
+        /// choice of starting weights only shows after Reset.
+        /// </summary>
+        public void UseOptions(TrainingOptions choice)
+        {
+            var copy = choice.Clone();
+            copy.Check();
+            options = copy;
+            scheduleFrom = Epoch;
+            ForgetSteps();
+        }
+
+        void ForgetSteps() { steps = 0; gradients = speeds = sizesSeen = taking = null; }
+
+        /// <summary>The learning rate right now, after the schedule has had its say.</summary>
+        public double CurrentRate
+        {
+            get
+            {
+                double part = order == null || position >= order.Length ? 0 : (double)position / order.Length;
+                return LearningRate * options.RateFactor((Epoch - scheduleFrom + part) / options.ScheduleEpochs);
+            }
         }
 
         /// <summary>Small layers start in -1..1. Wide layers start smaller so their sums don't saturate.</summary>
@@ -150,6 +194,8 @@ namespace PSNeuron
         {
             int n = sizes[layer] + 1;
             float r = StartRange(sizes[layer], sizes[layer + 1], ActivationOf(layer));
+            if (options.Start == "He" && layer < weights.Length - 1) r = (float)Math.Sqrt(6.0 / sizes[layer]);
+            if (options.Start == "Zero") r = 0;
             for (int i = 0; i < n; i++)
                 weights[layer][neuron * n + i] = (float)(random.NextDouble() * 2 - 1) * r;
         }
@@ -242,7 +288,7 @@ namespace PSNeuron
             return (float[])values[values.Length - 1].Clone();
         }
 
-        void Forward(float[] input)
+        void Forward(float[] input, float[][] part = null)
         {
             Array.Copy(input, values[0], input.Length);
             for (int l = 0; l < weights.Length; l++)
@@ -254,7 +300,9 @@ namespace PSNeuron
                     int at = j * (n + 1);
                     result[j] = Dot(weights[l].AsSpan(at, n), values[l]) + weights[l][at + n];
                 }
+                Array.Copy(result, sums[l], result.Length);
                 Activate(result, ActivationOf(l));
+                if (part != null && part[l + 1] != null) for (int j = 0; j < result.Length; j++) result[j] *= part[l + 1][j];
             }
         }
 
@@ -265,6 +313,8 @@ namespace PSNeuron
                 case "Sigmoid": for (int i = 0; i < z.Length; i++) z[i] = 1f / (1f + MathF.Exp(-z[i])); break;
                 case "ReLU": for (int i = 0; i < z.Length; i++) z[i] = MathF.Max(0f, z[i]); break;
                 case "tanh": for (int i = 0; i < z.Length; i++) z[i] = MathF.Tanh(z[i]); break;
+                case "Leaky ReLU": for (int i = 0; i < z.Length; i++) if (z[i] < 0) z[i] *= LeakySlope; break;
+                case "GELU": for (int i = 0; i < z.Length; i++) z[i] = 0.5f * z[i] * (1f + MathF.Tanh(GeluInside(z[i]))); break;
                 case "Softmax":
                     float max = float.MinValue, sum = 0;
                     for (int i = 0; i < z.Length; i++) max = MathF.Max(max, z[i]);
@@ -274,13 +324,28 @@ namespace PSNeuron
             }
         }
 
-        static float Slope(float value, string kind)
+        /// <summary>How much of a sum below zero Leaky ReLU lets through.</summary>
+        public const float LeakySlope = 0.01f;
+
+        // GELU is the sum times the share of a bell curve that lies below it. This is the close
+        // approximation with tanh from the paper that introduced it (Hendrycks and Gimpel).
+        static readonly float GeluScale = MathF.Sqrt(2f / MathF.PI);
+        static float GeluInside(float z) { return GeluScale * (z + 0.044715f * z * z * z); }
+
+        /// <summary>How steep a hidden neuron's curve is where the last Predict left it.</summary>
+        public float SlopeOf(int layer, int neuron) { return Slope(values[layer + 1][neuron], sums[layer][neuron], activation); }
+
+        static float Slope(float value, float sum, string kind)
         {
             switch (kind)
             {
                 case "Sigmoid": return value * (1f - value);
                 case "ReLU": return value > 0f ? 1f : 0f;
                 case "tanh": return 1f - value * value;
+                case "Leaky ReLU": return sum > 0f ? 1f : LeakySlope;
+                case "GELU":
+                    float t = MathF.Tanh(GeluInside(sum));
+                    return 0.5f * (1f + t) + 0.5f * sum * (1f - t * t) * GeluScale * (1f + 0.134145f * sum * sum);
                 default: return 1f; // Linear, and Softmax with cross-entropy
             }
         }
@@ -292,26 +357,152 @@ namespace PSNeuron
             if (input == null || input.Length != sizes[0]) throw new ArgumentException("This network expects " + sizes[0] + " inputs.");
             if (target == null || target.Length != sizes[sizes.Length - 1]) throw new ArgumentException("This network expects " + sizes[sizes.Length - 1] + " targets.");
             Forward(input);
-            int last = weights.Length - 1;
-            float[] result = values[last + 1];
-            for (int j = 0; j < result.Length; j++)
-                deltas[last][j] = (result[j] - target[j]) * Slope(result[j], outputActivation);
-
-            for (int l = last; l >= 0; l--)
+            PassBlameBack(target);
+            for (int l = 0; l < weights.Length; l++)
             {
                 int n = sizes[l];
-                if (l > 0) Array.Clear(deltas[l - 1], 0, n);
                 for (int j = 0; j < sizes[l + 1]; j++)
                 {
                     float d = deltas[l][j];
                     int at = j * (n + 1);
-                    Span<float> w = weights[l].AsSpan(at, n);
-                    if (l > 0) AddScaled(deltas[l - 1], w, d);       // pass blame back, using the old weight
-                    AddScaled(w, values[l], -LearningRate * d);     // then nudge the weight
+                    AddScaled(weights[l].AsSpan(at, n), values[l], -LearningRate * d);
                     weights[l][at + n] -= LearningRate * d;
                 }
-                if (l > 0)
-                    for (int i = 0; i < n; i++) deltas[l - 1][i] *= Slope(values[l][i], activation);
+            }
+        }
+
+        /// <summary>Works out every neuron's share of the mistake, from the answer back to the first layer.</summary>
+        void PassBlameBack(float[] target)
+        {
+            int last = weights.Length - 1;
+            float[] result = values[last + 1];
+            for (int j = 0; j < result.Length; j++)
+                deltas[last][j] = (result[j] - target[j]) * Slope(result[j], sums[last][j], outputActivation);
+
+            for (int l = last; l > 0; l--)
+            {
+                int n = sizes[l];
+                Array.Clear(deltas[l - 1], 0, n);
+                for (int j = 0; j < sizes[l + 1]; j++)
+                    AddScaled(deltas[l - 1], weights[l].AsSpan(j * (n + 1), n), deltas[l][j]);
+                float[] part = dropping ? taking[l] : null;
+                for (int i = 0; i < n; i++)
+                {
+                    // A neuron that sat out gets no blame, and the others were made louder to stand in for it.
+                    float up = part == null ? 1f : part[i];
+                    deltas[l - 1][i] *= up == 0f ? 0f : Slope(values[l][i] / up, sums[l - 1][i], activation) * up;
+                }
+            }
+        }
+
+        // ---- training with options -----------------------------------------
+
+        const float MomentumKept = 0.9f, SpeedKept = 0.9f, SizeKept = 0.999f, Tiny = 1e-8f;
+
+        float[][] EmptyLikeWeights()
+        {
+            var made = new float[weights.Length][];
+            for (int l = 0; l < made.Length; l++) made[l] = new float[weights[l].Length];
+            return made;
+        }
+
+        /// <summary>One step for a group of rows: the average of what each of them asks for.</summary>
+        void TrainTogether(Dataset data, int from, int count)
+        {
+            if (gradients == null) gradients = EmptyLikeWeights();
+            foreach (float[] g in gradients) Array.Clear(g, 0, g.Length);
+            for (int k = from; k < from + count; k++)
+            {
+                if (options.Dropout > 0) ForwardWithDropout(data.Inputs[order[k]]); else Forward(data.Inputs[order[k]]);
+                PassBlameBack(data.Targets[order[k]]);
+                for (int l = 0; l < weights.Length; l++)
+                {
+                    int n = sizes[l];
+                    for (int j = 0; j < sizes[l + 1]; j++)
+                    {
+                        float d = deltas[l][j] / count;
+                        int at = j * (n + 1);
+                        AddScaled(gradients[l].AsSpan(at, n), values[l], d);
+                        gradients[l][at + n] += d;
+                    }
+                }
+            }
+            dropping = false;
+            if (options.ClipAt > 0) Shorten(options.ClipAt);
+            TakeStep((float)CurrentRate);
+        }
+
+        void ForwardWithDropout(float[] input)
+        {
+            if (taking == null)
+            {
+                taking = new float[sizes.Length][];
+                for (int l = 1; l < weights.Length; l++) taking[l] = new float[sizes[l]];
+            }
+            dropping = true;
+            float up = 1f / (1f - options.Dropout);
+            for (int l = 1; l < weights.Length; l++)
+                for (int i = 0; i < sizes[l]; i++) taking[l][i] = random.NextDouble() < options.Dropout ? 0f : up;
+            Forward(input, taking);
+        }
+
+        void Shorten(float most)
+        {
+            double sum = 0;
+            foreach (float[] g in gradients) sum += Dot(g, g);
+            double length = Math.Sqrt(sum);
+            if (!(length > most)) return;
+            float by = (float)(most / length);
+            foreach (float[] g in gradients) for (int i = 0; i < g.Length; i++) g[i] *= by;
+        }
+
+        void TakeStep(float rate)
+        {
+            steps++;
+            if (options.Method != "Plain" && speeds == null) speeds = EmptyLikeWeights();
+            if (options.Method == "Adam" && sizesSeen == null) sizesSeen = EmptyLikeWeights();
+            for (int l = 0; l < weights.Length; l++)
+            {
+                if (options.WeightDecay > 0)
+                {
+                    int n = sizes[l];
+                    float keep = 1f - rate * options.WeightDecay;
+                    for (int j = 0; j < sizes[l + 1]; j++)
+                        for (int i = j * (n + 1); i < j * (n + 1) + n; i++) weights[l][i] *= keep;
+                }
+                if (options.Method == "Plain") { AddScaled(weights[l], gradients[l], -rate); continue; }
+                if (options.Method == "Adam") { AdamStep(weights[l], gradients[l], speeds[l], sizesSeen[l], rate); continue; }
+                // Momentum: part of the last step carries on, and the new correction joins it.
+                float[] speed = speeds[l], g = gradients[l];
+                for (int i = 0; i < g.Length; i++) speed[i] = MomentumKept * speed[i] + g[i];
+                AddScaled(weights[l], speed, -rate);
+            }
+        }
+
+        /// <summary>
+        /// Adam: the average of recent corrections, divided by their usual size. That way every weight
+        /// moves by about the learning rate, whether its corrections are large or small.
+        /// </summary>
+        void AdamStep(float[] w, float[] g, float[] speed, float[] size, float rate)
+        {
+            // Both averages begin at 0, which would make the first steps too small. This makes up for it.
+            float a = (float)(rate / (1 - Math.Pow(SpeedKept, steps))), b = (float)(1 / (1 - Math.Pow(SizeKept, steps)));
+            int i = 0, width = Vector<float>.Count;
+            Vector<float> va = new Vector<float>(a), vb = new Vector<float>(b), tiny = new Vector<float>(Tiny);
+            for (; i <= w.Length - width; i += width)
+            {
+                var vg = new Vector<float>(g, i);
+                var m = new Vector<float>(speed, i) * SpeedKept + vg * (1f - SpeedKept);
+                var v = new Vector<float>(size, i) * SizeKept + vg * vg * (1f - SizeKept);
+                m.CopyTo(speed, i);
+                v.CopyTo(size, i);
+                (new Vector<float>(w, i) - va * m / (Vector.SquareRoot(v * vb) + tiny)).CopyTo(w, i);
+            }
+            for (; i < w.Length; i++)
+            {
+                speed[i] = speed[i] * SpeedKept + g[i] * (1f - SpeedKept);
+                size[i] = size[i] * SizeKept + g[i] * g[i] * (1f - SizeKept);
+                w[i] -= a * speed[i] / (MathF.Sqrt(size[i] * b) + Tiny);
             }
         }
 
@@ -345,8 +536,17 @@ namespace PSNeuron
                     Shuffle(data.Count);
                     position = 0;
                 }
+                bool plain = options.IsPlain;
                 while (position < order.Length)
                 {
+                    if (!plain)
+                    {
+                        int count = options.BatchSize == 0 ? order.Length - position : Math.Min(options.BatchSize, order.Length - position);
+                        TrainTogether(data, position, count);
+                        position += count;
+                        if (clock.Elapsed.TotalMilliseconds >= maxMilliseconds) break;
+                        continue;
+                    }
                     int r = order[position++];
                     TrainSample(data.Inputs[r], data.Targets[r]);
                     if ((position & 7) == 0 && clock.Elapsed.TotalMilliseconds >= maxMilliseconds) break;
@@ -355,6 +555,7 @@ namespace PSNeuron
                 finished++;
                 Epoch++;
                 LossHistory.Add(Loss(data));
+                if (Watch != null && Watch.Look(this)) break;
                 if (clock.Elapsed.TotalMilliseconds >= maxMilliseconds) break;
             }
             return finished;

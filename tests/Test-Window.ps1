@@ -37,6 +37,22 @@ function Test-GuideFits([string]$Name) {
     $right = ($guideButtons | ForEach-Object Right | Measure-Object -Maximum).Maximum
     Confirm-That ($right -le $guide.Width) "The buttons of $Name do not fit."
 }
+function Test-CardFits($Card, [string]$Name) {
+    $g = $Card.CreateGraphics()
+    try {
+        $need = $Card.ContentHeight($g)
+        if ($need -gt $Card.Height) { $script:windowFailures++; Write-Host "  FAIL  $Name needs $([int]$need) pixels and has $($Card.Height)" }
+        Confirm-That ($Card.Note -and $Card.Note -notmatch '\$|System\.|\{\d\}|  \S') "$Name reads: $($Card.Note)"
+    }
+    finally { $g.Dispose() }
+}
+function Test-ButtonsFit($Buttons, [string]$Name) {
+    # The text of every button has to fit inside it.
+    foreach ($b in $Buttons) {
+        $need = [Windows.Forms.TextRenderer]::MeasureText($b.Text, $(if ($b.Primary) { $theme::Bold } else { $theme::Body })).Width - (Px 4)
+        if ($need -gt $b.Width) { $script:windowFailures++; Write-Host "  FAIL  $Name, the button '$($b.Text)' needs $need pixels and has $($b.Width)" }
+    }
+}
 function Test-CarFits([string]$Name) {
     # Everything a step shows has to draw, and all its words and buttons have to fit.
     $g = $car.Guide.CreateGraphics()
@@ -54,9 +70,10 @@ function Complete-Race([string]$By) {
     New-CompareWindow
     Start-Race $By
     $end = $app.Clock.Elapsed.TotalSeconds + 40
-    while ($compare.Race -and -not $compare.Finished -and $app.Clock.Elapsed.TotalSeconds -lt $end) { Update-Race }
+    while (($compare.Race -or $By -eq 'Others') -and -not $compare.Finished -and $app.Clock.Elapsed.TotalSeconds -lt $end) { Update-Race }
 }
 
+$sliderPick = [PSNeuron.Ui.Slider].GetMethod('Pick', [Reflection.BindingFlags]'NonPublic,Instance')
 $form.Opacity = 0
 $form.ShowInTaskbar = $false
 $form.Show()
@@ -386,7 +403,14 @@ try {
                 foreach ($i in 1..5) { Invoke-Frame }
                 Confirm-That (-not $app.Course.Done) "$name was done before it started."
                 if ($step.Spot -or $step.SpotButton) { Confirm-That $app.Spot "$name points at nothing." }
-                if ($step.Compare) { Complete-Race Activation } else { & $step.Show }
+                if ($step.Compare) { Complete-Race $(if ($step.Compare -is [string]) { $step.Compare } else { 'Activation' }) }
+                elseif ($step.Scores) {
+                    New-ScoreWindow
+                    $null = $sliderPick.Invoke($scoreWindow.Limit, @(2))
+                    $scoreWindow.Window.Dispose()
+                    $app.Scored = $true
+                }
+                else { & $step.Show }
                 $end = $app.Clock.Elapsed.TotalSeconds + 25
                 while (-not $app.Course.Done -and $app.Clock.Elapsed.TotalSeconds -lt $end) {
                     # Training at full speed saves time here. The learner sees it slower.
@@ -395,6 +419,8 @@ try {
                 }
                 Confirm-That $app.Course.Done "$name could not be finished: $($step.Title)"
                 Test-GuideFits "$name, when done"
+                # Silent neurons hold this one back, and the text has to say so.
+                if ($step.Title -eq 'When neurons fall silent') { Confirm-That ($guide.AccessibleName -match '[1-9]\d* of 18' -and $guide.AccessibleName -notmatch '(100|9\d)% of the error') "It said: $($guide.AccessibleName)" }
             }
             if (Get-Command Save-Step -ErrorAction Ignore) { Save-Step $name }
             Move-Course 1
@@ -404,10 +430,12 @@ try {
     Check 'the comparison finishes and tells a story for every setting' {
         foreach ($key in 'Dots', 'Fault', 'Digits', 'Health', 'Words') {
             Open-Lesson $key
-            foreach ($by in 'Activation', 'LearningRate', 'Size') {
+            foreach ($by in 'Activation', 'LearningRate', 'Size', 'Method') {
                 Complete-Race $by
                 Confirm-That ($compare.Finished -and $compare.Results.Count -ge 3 -and $compare.Text.Note -match 'Why:') "$key $by did not finish."
                 Confirm-That (Test-Drawing $compare.View) "$key $by drew nothing."
+                Test-CardFits $compare.Text "the story of $key $by"
+                if ($compare.Use.Text) { Test-ButtonsFit $compare.Use "$key $by" }
                 if (Get-Command Save-Race -ErrorAction Ignore) { Save-Race "$key $by" }
             }
         }
@@ -444,7 +472,7 @@ try {
                 $pick.Invoke($sldRate, @(0)); & $explains 'You lowered the learning rate*'
                 Undo-Change
                 Confirm-That ([math]::Abs($app.Net.LearningRate - $wasRate) -lt 1e-6 -and [math]::Abs($sldRate.Value - $wasRate) -lt 1e-6) 'Undo left another learning rate.'
-                $cmbActivation.SelectedItem = 'ReLU'; & $explains 'You *ReLU*'
+                foreach ($a in 'ReLU', 'Leaky ReLU', 'GELU') { $cmbActivation.SelectedItem = $a; & $explains "You * $a*" }
                 Undo-Change
                 Confirm-That (-not $app.Change -and $app.Net.Activation -eq $app.Lesson.Activation) 'Undo left another activation.'
             }
@@ -461,10 +489,186 @@ try {
         Undo-Change
         Complete-Race Activation
         $choice = $compare.Use.Tag
-        Confirm-That ($choice.Label -in 'tanh', 'ReLU') "It offers $($choice.Label)"
+        Confirm-That ($choice.Label -in 'tanh', 'ReLU', 'Leaky ReLU', 'GELU') "It offers $($choice.Label)"
         Use-Choice $choice
         Confirm-That ($app.Net.Activation -eq $choice.Label -and $cmbActivation.SelectedItem -eq $choice.Label -and $app.Change) 'The winner was not taken over.'
         Test-GuideFits 'the explanation of the winner'
+    }
+    Check 'every option works, is explained, and can be undone' {
+        foreach ($small in $false, $true) {
+            $size = $form.Size
+            if ($small) { $form.Size = $form.MinimumSize }
+            Test-ButtonsFit @($btnCompare, $btnOptions, $btnScores) 'the side panel'
+            foreach ($key in $lessons.Keys) {
+                Open-Lesson $key
+                New-OptionWindow
+                $d = $optionWindow
+                Test-CardFits $d.Card 'the welcome in More options'
+                Test-ButtonsFit (@($d.Buttons) + $d.Usual + $d.Done) 'More options'
+                Confirm-That (($d.Buttons | ForEach-Object Right | Measure-Object -Maximum).Maximum -lt $d.Card.Left) 'The buttons run into the explanation.'
+                $buttons = @($d.Buttons | Where-Object Enabled)
+                Confirm-That ($buttons.Count -eq $(if ($app.Test) { 27 } else { 24 })) "$key offers $($buttons.Count) choices."
+                $d.Window.Dispose()
+                for ($i = 0; $i -lt $buttons.Count; $i++) {
+                    # Each one from a clean start, with a little training before and after.
+                    $null = $app.Net.TrainFor($app.Data, 1, 1000)
+                    $before = Get-Setup; $net = $app.Net; $rate = $sldRate.Value
+                    New-OptionWindow
+                    $b = @($optionWindow.Buttons | Where-Object Enabled)[$i]
+                    Invoke-Click $b
+                    $name = "$key, $($b.AccessibleName)"
+                    Confirm-That $b.Checked "$name is not marked after a click."
+                    Test-CardFits $optionWindow.Card $name
+                    $optionWindow.Window.Dispose()
+                    Use-Options $optionWindow.Options $optionWindow.StopAfter $optionWindow.Rate $optionWindow.PlainRate
+                    $usual = $b.Tag.Choice.Value -eq $b.Tag.Row.Usual
+                    Confirm-That ([bool]$app.Change -ne $usual -and $btnOptions.Checked -ne $usual) "$name was $(if ($app.Change) { 'announced' } else { 'not announced' })."
+                    if ($usual) { continue }
+                    Confirm-That ($btnOptions.Text -eq 'More options (1)') "The button says $($btnOptions.Text)"
+                    Test-GuideFits $name
+                    if ((Get-Command Save-Step -ErrorAction Ignore) -and $key -eq 'Words') { Save-Step "option $($b.AccessibleName -replace '[^\w ]') $small" }
+                    Start-Training; Invoke-Frame; Stop-Training
+                    Test-GuideFits "$name, while it trains"
+                    Confirm-That ($app.Net.LossHistory.Count -and -not [double]::IsNaN($app.Net.LossHistory[-1])) "$name broke the network."
+                    if (-not $app.Change) { continue }
+                    Undo-Change
+                    Confirm-That ((Test-SameSettings $before (Get-Setup)) -and [object]::ReferenceEquals($app.Net, $net) -and $sldRate.Value -eq $rate -and -not $btnOptions.Checked) "Undo did not bring back what was there before $name."
+                    Confirm-That ($app.Net.GetOptions().Key -eq $before.Options.Key -and $app.Data.Count -eq $app.Whole.Count -or -not $app.Whole) "$name is still at work after Undo."
+                }
+            }
+            $form.Size = $size
+        }
+    }
+    Check 'several options together are listed, compared, kept by Reset and cleared by another lesson' {
+        Open-Lesson Digits
+        $null = $app.Net.TrainFor($app.Data, 2, 5000)
+        New-OptionWindow
+        foreach ($pick in @('Method', 'Adam'), @('Dropout', 0.25), @('WeightDecay', 0.01), @('StopAfter', 10), @('BatchSize', 8), @('Schedule', 'Warmup'), @('ClipAt', 1), @('Start', 'He')) { Set-Draft $pick[0] $pick[1] }
+        $optionWindow.Window.Dispose()
+        Confirm-That ($optionWindow.Rate -eq 0.005) "Adam got the rate $($optionWindow.Rate)"
+        Use-Options $optionWindow.Options $optionWindow.StopAfter $optionWindow.Rate $optionWindow.PlainRate
+        Confirm-That ($guide.Heading -eq 'You changed 8 options' -and $btnOptions.Text -eq 'More options (8)') "The guide says $($guide.Heading)"
+        Test-GuideFits 'eight options at once'
+        Test-CardFits $note 'the note on eight options'
+        Test-ButtonsFit $btnOptions 'the side panel'
+        Confirm-That ($app.Data.Count -eq 1200 -and $app.Check.Count -eq 300) "It learns from $($app.Data.Count) and checks with $($app.Check.Count)"
+        $key = $app.Net.GetOptions().Key
+        Complete-Race Change
+        Confirm-That ($compare.Finished -and $compare.Race.Lanes[1].Networks[0].GetOptions().Key -eq $key) 'The comparison forgot the options.'
+        Test-CardFits $compare.Text 'the story of the options'
+        Reset-Network
+        Confirm-That ($app.Net.GetOptions().Key -eq $key -and $app.Net.Watch) 'Reset forgot the options.'
+        Invoke-Click $layerRows[0].More
+        Confirm-That ($app.Net.GetOptions().Key -eq $key) 'Another neuron made it forget the options.'
+        New-OptionWindow
+        Invoke-Click $optionWindow.Usual
+        $optionWindow.Window.Dispose()
+        Use-Options $optionWindow.Options $optionWindow.StopAfter $optionWindow.Rate $optionWindow.PlainRate
+        Confirm-That (-not (Test-OptionsOn) -and $sldRate.Value -eq 0.02 -and $app.Data.Count -eq 1500) 'The usual settings did not come back.'
+        Use-Options ([PSNeuron.TrainingOptions]@{ Method = 'Momentum'; ScheduleEpochs = $app.Lesson.RaceEpochs }) 0 0.005 0.02
+        Switch-Lesson XOR
+        Confirm-That (-not (Test-OptionsOn) -and $app.Net.GetOptions().IsPlain -and $note.Note -like '*usual settings*') 'Another lesson kept the options.'
+    }
+    Check 'stopping early ends the training, brings back the best weights and says so' {
+        foreach ($key in 'Words', 'Digits', 'Fault') {
+            Open-Lesson $key
+            Use-Options $app.Options 10 $sldRate.Value $sldRate.Value
+            $app.Change = $null
+            $sldSpeed.Value = 1e9
+            Start-Training
+            $end = $app.Clock.Elapsed.TotalSeconds + 60
+            while ($app.Running -and $app.Clock.Elapsed.TotalSeconds -lt $end) { Invoke-Frame }
+            $w = $app.Net.Watch
+            Confirm-That (-not $app.Running -and $w.Stopped) "$key did not stop by itself."
+            Confirm-That ([math]::Abs($app.Net.Loss($app.Check) - $w.Best) -lt 1e-6 -and $app.Net.Epoch -eq $w.BestEpoch + 10) "$key stopped at $($app.Net.Epoch), and its best was $($w.BestEpoch)."
+            Confirm-That ($guide.Heading -eq 'It stopped by itself') "The coach says $($guide.Heading)"
+            Test-GuideFits "the coach after $key stopped"
+            Test-CardFits $note "the note after $key stopped"
+            Confirm-That (Test-Drawing $lossView) 'The graph is blank.'
+            $was = $app.Net.Epoch; $sldSpeed.Value = 1
+            Invoke-Click ($guideButtons | Where-Object Text -eq 'Train')
+            foreach ($i in 1..40) { if ($app.Net.Epoch -eq $was) { Invoke-Frame } }
+            Confirm-That ($app.Net.Epoch -gt $was -and -not $w.Stopped) "It went from epoch $was to $($app.Net.Epoch), stopped $($w.Stopped), running $($app.Running)."
+            Stop-Training
+        }
+        Invoke-Step
+        Confirm-That ($note.Heading -like 'Epoch*' -or $app.Net.Watch.Stopped) "The note says $($note.Heading)"
+    }
+    Check 'the readable engine and the options stay out of each other''s way' {
+        Open-Lesson XOR
+        $cmbEngine.SelectedIndex = 1
+        $o = $app.Options.Clone(); $o.Method = 'Momentum'
+        Use-Options $o 0 0.2 0.5
+        Confirm-That ($cmbEngine.SelectedIndex -eq 0 -and $note.Note -like '*readable*') 'The readable engine was asked for momentum.'
+        Test-CardFits $note 'the note on the engine'
+        $cmbEngine.SelectedIndex = 1
+        Confirm-That ($cmbEngine.SelectedIndex -eq 0 -and $note.Heading -eq 'Still the C# engine') "The note says $($note.Heading)"
+        Test-CardFits $note 'the note on the C# engine'
+        Undo-Change
+        foreach ($a in 'Leaky ReLU', 'GELU') {
+            Set-Activation $a
+            $cmbEngine.SelectedIndex = 1
+            Invoke-Training-For 0.5
+            Confirm-That ($cmbEngine.SelectedIndex -eq 1 -and $app.Net.Epoch -gt 2) "The readable engine did not train $a."
+            $cmbEngine.SelectedIndex = 0
+        }
+    }
+    Check 'the score card works in every lesson, before and after training' {
+        foreach ($key in $lessons.Keys) {
+            Open-Lesson $key
+            foreach ($trained in $false, $true) {
+                if ($trained) { $null = $app.Net.TrainFor($app.Data, $(if ($key -eq 'XOR') { 4000 } elseif ($key -in 'Neuron', 'Dots') { 300 } else { 30 }), 6000); Update-Everything }
+                New-ScoreWindow
+                $s = $scoreWindow
+                foreach ($tab in @($s.Tabs)) {
+                    Invoke-Click $tab
+                    Confirm-That $tab.Checked "$key did not switch to $($tab.Text)."
+                    foreach ($at in $(if ($s.HasLimit) { 0..10 } else { 0 })) {
+                        if ($s.HasLimit) { $null = $sliderPick.Invoke($s.Limit, @($at)) }
+                        Test-CardFits $s.Card "the score card of $key, $($tab.Text), trained $trained, limit $($s.Limit.Value)"
+                    }
+                    if ($key -eq 'Health' -and -not $trained) { Confirm-That ($s.Card.Heading -eq 'Nothing to score yet') $s.Card.Heading; continue }
+                    Confirm-That (Test-Drawing $s.View) "The score card of $key is blank."
+                    if (-not $trained) { Confirm-That ($key -eq 'Health' -or $s.Card.Note -like '*random weights*') $s.Card.Note }
+                    if ($s.HasLimit) { $null = $sliderPick.Invoke($s.Limit, @($(if ($key -eq 'Health') { 4 } else { 5 }))) }
+                    if (Get-Command Save-Window -ErrorAction Ignore) { Save-Window $s.Window "score $key $($tab.Text) $trained" }
+                }
+                Test-ButtonsFit $s.Tabs 'the score card'
+                $s.Window.Dispose()
+            }
+        }
+        # Fewer alarms can't find more faults.
+        Open-Lesson Health
+        $null = $app.Net.TrainFor($app.Data, 100, 8000); Update-Everything
+        New-ScoreWindow
+        $found = foreach ($at in 0, 4, 10) { $null = $sliderPick.Invoke($scoreWindow.Limit, @($at)); $scoreWindow.Result.Counts[1][1] }
+        $alarms = foreach ($at in 0, 4, 10) { $null = $sliderPick.Invoke($scoreWindow.Limit, @($at)); $scoreWindow.Result.Counts[0][1] }
+        $scoreWindow.Window.Dispose()
+        Write-Host "          faults found $($found -join ', ') of 50, false alarms $($alarms -join ', ')"
+        Confirm-That ($found[0] -ge $found[1] -and $found[1] -gt $found[2] -and $alarms[0] -gt $alarms[1] -and $alarms[1] -ge $alarms[2] -and $found[1] -ge 45) 'The limit does not do what the text says.'
+    }
+    Check 'the other methods learn in every lesson, and each card explains itself' {
+        foreach ($key in $lessons.Keys) {
+            foreach ($trained in $false, $true) {
+                Open-Lesson $key
+                if ($trained) { $null = $app.Net.TrainFor($app.Data, $app.Lesson.RaceEpochs, 6000); Update-Everything }
+                Complete-Race Others
+                Confirm-That $compare.Finished "$key did not finish."
+                Test-CardFits $compare.Text "the story of the other methods in $key"
+                Test-ButtonsFit $compare.Tabs 'the tabs of the comparison'
+                Confirm-That (($compare.Tabs | ForEach-Object Right | Measure-Object -Maximum).Maximum -le $compare.Use.Left) 'The tabs run into the Use button.'
+                if ($key -eq 'Health') { Confirm-That ($compare.Text.Heading -eq 'Nothing to compare here') $compare.Text.Heading; continue }
+                foreach ($i in 0..4) {
+                    $box = $compare.Methods.BoxOf($i)
+                    $click = [Windows.Forms.MouseEventArgs]::new('Left', 1, [int]($box.X + $box.Width / 2), [int]($box.Y + 60), 0)
+                    [PSNeuron.Ui.MethodView].GetMethod('OnMouseDown', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($compare.Methods, @(, $click))
+                    Confirm-That ($compare.Methods.Selected -eq $i -and $compare.Detail.Heading -eq "How it decides: $($compare.Cards[$i].Name)") "Card $i says $($compare.Detail.Heading)"
+                    Test-CardFits $compare.Detail "$key, $($compare.Cards[$i].Name)"
+                    if (Get-Command Save-Window -ErrorAction Ignore) { Save-Window $compare.Window "others $key $i $trained" }
+                }
+                Confirm-That (Test-Drawing $compare.Methods) "$key drew nothing."
+            }
+        }
     }
     Check 'the course can be paused anywhere and continues at the same step' {
         $app.Reached = 1

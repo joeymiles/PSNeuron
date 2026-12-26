@@ -19,8 +19,8 @@ $data = @{
     Few    = $digits.Train.Slice(0, 60)
 }
 
-function New-Case([string]$Data, [string]$Activation, [double]$Rate, [int[]]$Hidden, [int]$Epochs, [string[]]$Expect) {
-    [pscustomobject]@{ Data = $Data; Activation = $Activation; Rate = $Rate; Hidden = $Hidden; Epochs = $Epochs; Expect = $Expect }
+function New-Case([string]$Data, [string]$Activation, [double]$Rate, [int[]]$Hidden, [int]$Epochs, [string[]]$Expect, [hashtable]$Options) {
+    [pscustomobject]@{ Data = $Data; Activation = $Activation; Rate = $Rate; Hidden = $Hidden; Epochs = $Epochs; Expect = $Expect; Options = $Options }
 }
 function New-Net($Case, [int]$Seed, $Change = @{}) {
     $d = $data[$Case.Data]
@@ -29,7 +29,12 @@ function New-Net($Case, [int]$Seed, $Change = @{}) {
         Activation = $Change.Activation ?? $Case.Activation; LearningRate = $Change.LearningRate ?? $Case.Rate }
     $h = $Change.Hidden ?? $Case.Hidden
     if ($h.Count) { $p.Hidden = $h }
-    New-PSNeuronNetwork @p
+    $net = New-PSNeuronNetwork @p
+    $o = $net.GetOptions()
+    foreach ($set in $Case.Options, $Change.Options) { if ($set) { foreach ($k in $set.Keys) { $o.$k = $set[$k] } } }
+    $net.UseOptions($o)
+    if ($o.Start -ne 'Xavier') { $net.Reset($Seed) }
+    $net
 }
 
 # What a run should be told, and how often following it has to help.
@@ -51,6 +56,12 @@ $cases = @(
     New-Case Digits ReLU    0.5   @(24)     15   AllSilent, Stuck
     New-Case Digits tanh    0.02  @(2)      80   TooSmall, Slow, Improving
     New-Case XOR    ReLU    0.5   @(4)      400  SomeSilent, Good, Polishing, AllSilent
+    New-Case Circle tanh    0.1   @(8, 8)   200  Copies @{ Start = 'Zero' }
+    New-Case Digits tanh    0.02  @(24)     30   Copies @{ Start = 'Zero' }
+    New-Case Spiral tanh    0.1   @(10, 10) 300  SlowedDown @{ Schedule = 'Cosine'; ScheduleEpochs = 250 }
+    New-Case Circle tanh    0.1   @(8, 8)   300  HeldBack @{ WeightDecay = 0.1 }
+    New-Case Circle tanh    1     @(8, 8)   200  TooFast, Bouncing, Stuck @{ Method = 'Adam' }
+    New-Case Circle GELU    0.002 @(8, 8)   300  Slow
 )
 foreach ($case in $cases) {
     $d = $data[$case.Data]
@@ -86,6 +97,7 @@ foreach ($case in $cases) {
 $healthy = @(
     @((New-Case XOR Sigmoid 0.5 @(4) 4000), 4000), @((New-Case Circle tanh 0.1 @(8, 8) 1000), 1000), @((New-Case Spiral tanh 0.1 @(10, 10) 3000), 3000)
     @((New-Case Sine tanh 0.05 @(6) 500), 500), @((New-Case Health tanh 0.1 @(8, 2, 8) 200), 200), @((New-Case Digits tanh 0.02 @(24) 60), 60)
+    @((New-Case Circle tanh 0.005 @(8, 8) 400 $null @{ Method = 'Adam' }), 400), @((New-Case Circle GELU 0.1 @(8, 8) 1000), 1000)
 )
 foreach ($pair in $healthy) {
     $case = $pair[0]

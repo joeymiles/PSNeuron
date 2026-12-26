@@ -91,8 +91,8 @@ function Set-TextLesson($TextLesson) {
     $app.TextLesson = $TextLesson
     $app.Lesson.InputNames = [string[]]@(foreach ($p in $TextLesson.LookBack..1) { foreach ($n in $TextLesson.Names) { "$n, $p back" } })
     $app.Lesson.OutputNames = $TextLesson.Names
-    $app.Data = $TextLesson.Data
     $app.Test = $TextLesson.Test
+    Set-Practice $TextLesson.Data
 }
 
 function Set-LookBack([int]$Words) {
@@ -105,8 +105,8 @@ function Set-ReportLesson($Reports) {
     $app.Reports = $Reports
     $app.Lesson.InputNames = $Reports.Names
     $app.Lesson.OutputNames = $Reports.Causes
-    $app.Data = $Reports.Data
     $app.Test = $Reports.Test
+    Set-Practice $Reports.Data
     $app.Places = $null
 }
 
@@ -120,6 +120,8 @@ function Get-KnownCause { if ($app.Report -and $view.Fault.Box.Text -eq $app.Rep
 
 function Initialize-LessonData {
     $app.Test = $null
+    $app.Whole = $null
+    $app.Check = $null
     $app.Own = $null
     $app.Sample = 0
     switch ($app.LessonName) {
@@ -128,7 +130,7 @@ function Initialize-LessonData {
         'Dots' { Set-DotData @(Get-PSNeuronDotData -Pattern Circle) }
         'Digits' {
             if (-not $app.DigitData) { $app.DigitData = Import-PSNeuronDigit }
-            $app.Data = $app.DigitData.Train
+            Set-Practice $app.DigitData.Train
             $app.Test = $app.DigitData.Test
         }
         'Health' {
@@ -154,8 +156,7 @@ function Initialize-LessonData {
 
 function Set-DigitExamples([int]$Count) {
     # Fewer examples make it easy to see a network memorize instead of learn.
-    $app.Data = if ($Count -lt $app.DigitData.Train.Count) { $app.DigitData.Train.Slice(0, $Count) } else { $app.DigitData.Train }
-    $app.Order = $null
+    Set-Practice $(if ($Count -lt $app.DigitData.Train.Count) { $app.DigitData.Train.Slice(0, $Count) } else { $app.DigitData.Train })
 }
 
 function Get-SampleInput {

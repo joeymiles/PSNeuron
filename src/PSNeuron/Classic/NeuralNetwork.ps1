@@ -11,10 +11,12 @@ function Get-PSNeuronActivationName {
         'sigmoid' { return 'Sigmoid' }
         'relu' { return 'ReLU' }
         'tanh' { return 'tanh' }
+        { $_ -in 'leaky relu', 'leakyrelu' } { if (-not $Output) { return 'Leaky ReLU' } }
+        'gelu' { if (-not $Output) { return 'GELU' } }
         'linear' { if ($Output) { return 'Linear' } }
         'softmax' { if ($Output) { return 'Softmax' } }
     }
-    $allowed = $Output ? 'Sigmoid, ReLU, tanh, Linear or Softmax' : 'Sigmoid, ReLU or tanh'
+    $allowed = $Output ? 'Sigmoid, ReLU, tanh, Linear or Softmax' : 'Sigmoid, ReLU, tanh, Leaky ReLU or GELU'
     throw "Unsupported activation function: $Name (use $allowed)"
 }
 
@@ -87,7 +89,8 @@ class Neuron {
     [string] GetActivationFunction() { return $this.ActivationFunction }
 
     SetActivationFunction([string]$Name) {
-        $this.ActivationFunction = Get-PSNeuronActivationName $Name -Output
+        # A neuron doesn't know which layer it is in, so it takes every curve there is.
+        $this.ActivationFunction = if ($Name -in 'Leaky ReLU', 'LeakyReLU', 'GELU') { Get-PSNeuronActivationName $Name } else { Get-PSNeuronActivationName $Name -Output }
     }
 
     [float] GetLearningRate() { return $this.LearningRate }
@@ -101,6 +104,9 @@ class Neuron {
             "Sigmoid" { return [float](1.0 / (1.0 + [math]::Exp(-$z))) }
             "ReLU" { return [float]([math]::Max(0.0, $z)) }
             "tanh" { return [float]([math]::Tanh($z)) }
+            "Leaky ReLU" { return [float](($z -lt 0) ? 0.01 * $z : $z) }
+            # The sum times the share of a bell curve that lies below it, in a close approximation.
+            "GELU" { return [float](0.5 * $z * (1.0 + [math]::Tanh([math]::Sqrt(2 / [math]::PI) * ($z + 0.044715 * $z * $z * $z)))) }
             # Softmax needs the whole layer, so NeuralNetwork.GetOutput finishes that one.
             { $_ -in "Linear", "Softmax" } { return $z }
             default {
@@ -142,6 +148,12 @@ class Neuron {
             "Sigmoid" { return $this.Value * (1.0 - $this.Value) }
             "ReLU" { return ($this.LastZ -gt 0.0) ? 1.0 : 0.0 }
             "tanh" { return 1.0 - ($this.Value * $this.Value) }
+            "Leaky ReLU" { return ($this.LastZ -gt 0.0) ? 1.0 : 0.01 }
+            "GELU" {
+                $z = [double]$this.LastZ; $c = [math]::Sqrt(2 / [math]::PI)
+                $t = [math]::Tanh($c * ($z + 0.044715 * $z * $z * $z))
+                return 0.5 * (1.0 + $t) + 0.5 * $z * (1.0 - $t * $t) * $c * (1.0 + 0.134145 * $z * $z)
+            }
             { $_ -in "Linear", "Softmax" } { return 1.0 }
             default {
                 throw "Unsupported activation function: $($this.ActivationFunction)"

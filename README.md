@@ -22,11 +22,29 @@ The window needs Windows. The module and the example scripts also run on Linux a
 
 You don't need to know anything beforehand. The window opens with a short course that starts with a single neuron. In each chapter you try the simplest version, see it fail, and add the one idea that gets past the problem: layers, step size, activation curves, more examples, and more context.
 
+After eight chapters you know the whole recipe, and you can stop there. Four more cover what people add to it: smarter training methods, guards against memorizing, a closer look at the mistakes, and simpler methods that do the same job.
+
 Pause whenever you like. The course remembers your place, even after you close the app.
 
 Change something, and the space at the bottom explains it: what a new layer, another neuron or a different learning rate does, and whether the results got better or worse since. You can undo the change, or train the old and new settings side by side.
 
 When you explore on your own, the same space is your coach. It measures what your network is doing, says in plain words why it is going well or badly, and offers a fix you can try with one click. **Compare settings** trains several choices from different random starts, so you can see for yourself which works better, read why, and take over the winner.
+
+### More ways to train
+
+The basic settings are enough to start with. **More options** adds the tools that larger networks are trained with. Each one says what it does, and you can turn it off again.
+
+- **How it learns:** plain steps, momentum or Adam, steps after one example or a mini-batch, a learning rate that slows down or warms up, a limit on big corrections, and different starting weights.
+- **Against memorizing:** weight decay, dropout, and early stopping, which brings back the weights from the best moment.
+- **Activations:** Sigmoid, tanh, ReLU, Leaky ReLU and GELU.
+
+### Is it any good?
+
+The **Score card** shows more than how many answers are right. A confusion matrix shows what gets mixed up with what, and every answer has its precision, recall and F1 score. In Server health you can drag the alarm limit and watch missed faults turn into false alarms.
+
+### Do you need a network at all?
+
+Often, a simpler method will do. Under **Compare settings**, the tab **Other methods** trains Naive Bayes, logistic regression, a decision tree and nearest neighbors on the same examples as your network. You see who gets the most unseen examples right, and how each one decides.
 
 ## How a car learns to see
 
@@ -85,6 +103,19 @@ Get-PSNeuronAdvice $net $data          # how it went, why, and what to try
 Export-PSNeuronNetwork $net ./xor.json  # and Import-PSNeuronNetwork to load it again
 ```
 
+The training options work in scripts too, and so do the scores and the other methods:
+
+```powershell
+$digits = Import-PSNeuronDigit
+$net = New-PSNeuronNetwork -Inputs 64 -Hidden 24 -Outputs 10 -OutputActivation Softmax `
+    -Activation GELU -Method Adam -LearningRate 0.002 -BatchSize 8 -Dropout 0.1
+
+$null = Invoke-PSNeuronTraining $net $digits.Train -Epochs 30
+Get-PSNeuronScore $net $digits.Test | Format-Table    # precision, recall and F1 for each digit
+# The four other methods on the same digits
+Compare-PSNeuronMethod $digits.Train -TestData $digits.Test | Format-Table Method, Practice, Unseen
+```
+
 The [examples](examples) folder goes further:
 
 ```powershell
@@ -92,6 +123,7 @@ The [examples](examples) folder goes further:
 ./examples/Find-LikelyCause.ps1 'deploy@web01: Permission denied (publickey).'
 ./examples/Write-NextWords.ps1 -Start 'the server'
 ./examples/Find-UnusualRows.ps1 -Path metrics.csv -Column CPU, Memory, Requests
+./examples/Compare-Methods.ps1
 ./examples/Compare-Engines.ps1
 ```
 

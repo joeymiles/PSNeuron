@@ -14,8 +14,8 @@ namespace PSNeuron.Ui
     /// <summary>Loss over time. Click or drag to read a value.</summary>
     public sealed class LossView : Canvas
     {
-        double[] history = new double[0], earlier = new double[0];
-        int marked = -1;
+        double[] history = new double[0], earlier = new double[0], check = new double[0];
+        int marked = -1, best;
         public string Label { get; set; }
         /// <summary>The loss at this moment, when something other than training has changed it. NaN otherwise.</summary>
         public double Now { get; set; } = double.NaN;
@@ -28,6 +28,9 @@ namespace PSNeuron.Ui
             if (marked >= history.Length) marked = -1;
             Invalidate();
         }
+
+        /// <summary>The loss on examples the network doesn't learn from, and the epoch where it was lowest. Empty when none are set aside.</summary>
+        public void SetCheck(IList<double> values, int bestEpoch) { check = values == null ? new double[0] : values.ToArray(); best = bestEpoch; Invalidate(); }
 
         /// <summary>Keeps the current line as a gray one, so the next run can be compared with it.</summary>
         public void KeepAsEarlier()
@@ -61,6 +64,7 @@ namespace PSNeuron.Ui
             double top = Math.Max(1e-9, Math.Max(history.Max(), earlier.Length > 0 ? earlier.Max() : 0));
             bool moved = !double.IsNaN(Now) && !double.IsInfinity(Now);
             if (moved) top = Math.Max(top, Now);
+            if (check.Length > 0) top = Math.Max(top, check.Max());
             if (earlier.Length > 1)
             {
                 // Both lines share one scale, so the same epoch sits at the same place. A longer earlier run is cut off.
@@ -92,6 +96,7 @@ namespace PSNeuron.Ui
                 using (var p = new Pen(Theme.RedText, Px(2)) { LineJoin = LineJoin.Round }) g.DrawLines(p, line);
             }
             var end = line[points - 1];
+            if (check.Length > 1) DrawCheck(g, r, top);
             if (moved)
             {
                 // A change by hand moves the loss at once, without an epoch.
@@ -111,6 +116,25 @@ namespace PSNeuron.Ui
             if (g.MeasureString("epoch " + where, Theme.Mono).Width < Width - Px(90)) where = "epoch " + where;
             if (moved && marked < 0) where = "now   " + Now.ToString("0.0000");
             Theme.Write(g, where, Theme.Mono, marked >= 0 || moved ? Theme.Amber : Theme.Text, new RectangleF(0, Px(10), Width - Px(16), Px(20)), StringAlignment.Far, StringAlignment.Near);
+        }
+
+        void DrawCheck(Graphics g, RectangleF r, double top)
+        {
+            // Both lines end at the same epoch.
+            int n = history.Length, from = n - check.Length, points = Math.Min(check.Length, Math.Max(2, (int)r.Width / 2));
+            var line = new PointF[points];
+            for (int k = 0; k < points; k++)
+            {
+                int i = (int)((long)k * (check.Length - 1) / (points - 1));
+                line[k] = new PointF(r.X + r.Width * (from + i) / Math.Max(1, n - 1), r.Bottom - (float)(check[i] / top) * r.Height);
+            }
+            using (var p = new Pen(Theme.Violet, Px(2)) { LineJoin = LineJoin.Round }) g.DrawLines(p, line);
+            if (best > 0)
+            {
+                float x = r.X + r.Width * (best - 1) / Math.Max(1, n - 1);
+                using (var p = new Pen(Theme.Violet, Px(1)) { DashStyle = DashStyle.Dot }) g.DrawLine(p, x, r.Y + Px(16), x, r.Bottom);
+            }
+            Theme.Write(g, "violet: set aside", Theme.MonoSmall, Theme.Violet, new RectangleF(r.X, r.Y - Px(2) + (earlier.Length > 1 ? Px(15) : 0), r.Width, Px(16)), StringAlignment.Far, StringAlignment.Near);
         }
     }
 

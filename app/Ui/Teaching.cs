@@ -88,6 +88,8 @@ namespace PSNeuron.Ui
                 case "Sigmoid": return 1 / (1 + Math.Exp(-x));
                 case "tanh": return Math.Tanh(x);
                 case "ReLU": return Math.Max(0, x);
+                case "Leaky ReLU": return x < 0 ? 0.01 * x : x;
+                case "GELU": return 0.5 * x * (1 + Math.Tanh(Math.Sqrt(2 / Math.PI) * (x + 0.044715 * x * x * x)));
                 default: return x;
             }
         }
@@ -97,9 +99,9 @@ namespace PSNeuron.Ui
             var r = new RectangleF(Width - CurveWidth - Px(6), Px(32), CurveWidth - Px(10), Px(92));
             Theme.Write(g, curve, Theme.MonoSmall, Theme.Text2, new RectangleF(r.X, Px(12), r.Width, Px(16)), StringAlignment.Center, StringAlignment.Near);
             using (var b = new SolidBrush(Theme.Back)) g.FillRectangle(b, r);
-            bool wide = curve == "ReLU" || curve == "Linear";
+            bool relu = curve == "ReLU" || curve == "Leaky ReLU" || curve == "GELU", wide = relu || curve == "Linear";
             const double reach = 5;
-            double low = curve == "Sigmoid" ? -0.15 : curve == "ReLU" ? -0.7 : wide ? -5 : -1.2, high = wide ? 5 : 1.2;
+            double low = curve == "Sigmoid" ? -0.15 : relu ? -0.7 : wide ? -5 : -1.2, high = wide ? 5 : 1.2;
             Func<double, double, PointF> at = (a, v) => new PointF(r.X + (float)((Math.Clamp(a, -reach, reach) + reach) / (2 * reach)) * r.Width, r.Bottom - (float)((Math.Clamp(v, low, high) - low) / (high - low)) * r.Height);
             using (var p = new Pen(Theme.LineStrong)) { g.DrawLine(p, at(-reach, 0), at(reach, 0)); g.DrawLine(p, at(0, low), at(0, high)); }
             var line = Enumerable.Range(0, 61).Select(i => { double a = -reach + i / 6.0; return at(a, Bend(curve, a)); }).ToArray();
@@ -122,7 +124,7 @@ namespace PSNeuron.Ui
             public double[] Left = new double[0];
         }
 
-        public static readonly Color[] Colors = { Theme.Blue, Theme.Amber, Theme.Green, Theme.RedText };
+        public static readonly Color[] Colors = { Theme.Blue, Theme.Amber, Theme.Green, Theme.RedText, Theme.Violet };
         Row[] rows = new Row[0];
         int epochs = 1;
         public string ScoreTitle { get; set; }
